@@ -5,9 +5,11 @@ Kleiner macOS-Agent, der die Bildschirm-Aktivität aufzeichnet und an r-worktime
 - **Mac:** App im Vordergrund, Fenstertitel und Browser-URL (Safari und Chromium-Browser),
   alle 5 Sekunden abgetastet, gleiche Abschnitte zusammengefasst. Nach 3 Minuten ohne
   Eingabe gilt der Mac als untätig, wie bei Timing.
-- **iPhone:** App-Nutzung aus der Bildschirmzeit, die macOS mit „Geräteübergreifend teilen“
-  lokal ablegt (`knowledgeC.db`). Neuere Systeme legen sie teils nur noch in Biome ab;
-  `doctor` zeigt, welche Quelle auf deinem Mac Daten hat.
+- **iPhone, iPad, Watch:** App-Nutzung aus der Bildschirmzeit, die macOS mit „Geräteübergreifend
+  teilen“ in Biome ablegt (`~/Library/Biome/streams/restricted/App.InFocus/remote`). Gerät
+  `ios:<ID>` für iPhone und iPad, `device:<ID>` für andere (Watch). App ist die Bundle-ID.
+  Das Dateiformat (SEGB mit Protobuf) ist undokumentiert; abgeglichen mit Timing, das dieselbe
+  Quelle liest. Ein neues oder wiederhergestelltes Gerät bekommt eine neue ID.
 
 Aktivität ist ein Rohsignal: Sie zählt nirgends als Arbeitszeit. Abgeschlossene Abschnitte
 liegen bis zur Annahme durch den Server in `~/Library/Application Support/r-worktime-agent/queue.json`.

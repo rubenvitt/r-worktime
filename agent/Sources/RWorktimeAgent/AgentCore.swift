@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// Aufzeichnen, iPhone-Bildschirmzeit übernehmen, senden. Läuft im App- und im Kommandozeilenmodus.
+/// Aufzeichnen, Bildschirmzeit anderer Geräte übernehmen, senden. Läuft im App- und im Kommandozeilenmodus.
 final class AgentCore {
     private(set) var config: Config
     private let uploader: Uploader
@@ -58,15 +58,20 @@ final class AgentCore {
 
     private func importScreenTime() {
         guard config.importScreenTime else { return }
-        // Erster Lauf: die letzten 7 Tage
-        let since = state.screenTimeImportedUntil ?? Date().addingTimeInterval(-7 * 86_400)
         do {
-            let rows = try ScreenTime.remoteUsage(since: since)
-            guard let last = rows.last else { return }
-            uploader.enqueue(ScreenTime.activities(from: rows))
-            state.screenTimeImportedUntil = last.created
+            // Erster Lauf: die letzten 7 Tage
+            let byDevice = try ScreenTime.remoteActivities(
+                importedUntil: state.biomeImportedUntil,
+                defaultSince: Date().addingTimeInterval(-7 * 86_400)
+            )
+            for (device, entry) in byDevice {
+                uploader.enqueue(entry.activities)
+                state.biomeImportedUntil[device] = entry.resumeFrom
+                if !entry.activities.isEmpty {
+                    log("\(entry.activities.count) Aktivitäten von \(entry.activities[0].device) übernommen")
+                }
+            }
             state.save()
-            log("\(rows.count) Bildschirmzeit-Einträge anderer Geräte übernommen")
         } catch {
             log("Bildschirmzeit anderer Geräte: \(error)")
         }
@@ -74,8 +79,8 @@ final class AgentCore {
 }
 
 struct State: Codable {
-    /// Bis hierhin (Erstellungszeit in knowledgeC) ist die iPhone-Bildschirmzeit übernommen
-    var screenTimeImportedUntil: Date?
+    /// Je Biome-Gerät: ab hier beim nächsten Mal lesen (ältester offener Start oder letztes Ende)
+    var biomeImportedUntil: [String: Date] = [:]
 
     static func load() -> State {
         (try? isoDecoder.decode(State.self, from: Data(contentsOf: Paths.state))) ?? State()

@@ -23,7 +23,7 @@ struct Config: Codable {
     var server: String
     /// Fenstertitel und URLs mitschicken (für Regeln wie „Ticket aus dem Fenstertitel“)
     var sendTitles: Bool = true
-    /// iPhone-Bildschirmzeit aus knowledgeC übernehmen (braucht Festplattenvollzugriff)
+    /// Bildschirmzeit anderer Geräte aus Biome übernehmen (braucht Festplattenvollzugriff)
     var importScreenTime: Bool = true
 
     static func load() throws -> Config {
