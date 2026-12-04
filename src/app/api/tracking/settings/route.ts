@@ -1,0 +1,18 @@
+import { z } from "zod";
+import { readJson, withSessionUser } from "@/lib/tracking/route";
+import { getWorkRoots, setWorkRoots } from "@/services/tracking.service";
+
+const settingsSchema = z.object({
+  workProjectRoots: z.array(z.string().max(200)).max(20),
+});
+
+export const GET = withSessionUser(async (userId) => ({
+  data: { workProjectRoots: await getWorkRoots(userId) },
+}));
+
+export const PUT = withSessionUser(async (userId, request) => {
+  const { workProjectRoots } = settingsSchema.parse(await readJson(request));
+  return {
+    data: { workProjectRoots: await setWorkRoots(userId, workProjectRoots) },
+  };
+});

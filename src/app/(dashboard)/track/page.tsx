@@ -1,0 +1,387 @@
+"use client";
+
+import { Loader2, Play, Plus, Square, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { EmptyState } from "@/components/app/empty-state";
+import { ErrorState } from "@/components/app/error-state";
+import { PageContainer } from "@/components/app/page-container";
+import { PageHeader } from "@/components/app/page-header";
+import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
+import { StatusBadge } from "@/components/app/status-badge";
+import {
+  useCreateEntry,
+  useDayEntries,
+  useDeleteEntry,
+  useProjects,
+  useStartTimer,
+  useStopTimer,
+  useTimer,
+} from "@/components/tracking/use-tracking";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { berlinWallClock } from "@/lib/absence-range";
+import { berlinTodayKey } from "@/lib/dates";
+import { formatDuration, formatTimeRange } from "@/lib/format";
+
+const PROJECT_LIST_ID = "tracking-projects";
+
+function ProjectOptions() {
+  const { data: projects } = useProjects();
+  return (
+    <datalist id={PROJECT_LIST_ID}>
+      {projects?.map((project) => (
+        <option key={project.path} value={project.path} />
+      ))}
+    </datalist>
+  );
+}
+
+function ProjectField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>Projekt</Label>
+      <Input
+        id={id}
+        list={PROJECT_LIST_ID}
+        value={value}
+        placeholder="z. B. Work ▸ Intern"
+        onChange={(event) => onChange(event.target.value)}
+        aria-describedby={`${id}-hint`}
+      />
+      <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">
+        Pfade unter einer Arbeits-Wurzel zählen als Arbeitszeit, alles andere
+        ist privat.
+      </p>
+    </div>
+  );
+}
+
+/** Minuten seit start, jede Minute neu berechnet. */
+function useElapsedMinutes(start: string | undefined) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!start) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [start]);
+  return start
+    ? Math.max(0, Math.floor((now - new Date(start).getTime()) / 60_000))
+    : 0;
+}
+
+function TimerPanel() {
+  const { data: timer, isLoading } = useTimer();
+  const start = useStartTimer();
+  const stop = useStopTimer();
+  const [title, setTitle] = useState("");
+  const [projectPath, setProjectPath] = useState("");
+  const elapsed = useElapsedMinutes(timer?.start);
+
+  const handleStart = (event: FormEvent) => {
+    event.preventDefault();
+    start.mutate(
+      { title, projectPath },
+      {
+        onSuccess: () => {
+          setTitle("");
+          setProjectPath("");
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
+
+  const handleStop = () =>
+    stop.mutate(undefined, {
+      onSuccess: ({ entry }) =>
+        toast.success(
+          entry
+            ? `Gespeichert: ${formatDuration(entry.minutes)} h`
+            : "Gestoppt, unter einer Minute wird nichts gespeichert",
+        ),
+      onError: (error) => toast.error(error.message),
+    });
+
+  return (
+    <Panel aria-labelledby="timer-title">
+      <PanelHeader
+        title={<span id="timer-title">Timer</span>}
+        actions={
+          timer ? (
+            <StatusBadge tone="neutral">
+              läuft seit {formatDuration(elapsed)} h
+            </StatusBadge>
+          ) : null
+        }
+      />
+      <PanelBody className="space-y-4">
+        {isLoading ? null : timer ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">
+                {timer.title || "Ohne Titel"}
+              </p>
+              <p className="truncate text-[13px] text-muted-foreground">
+                {timer.projectPath || "Ohne Projekt"}
+              </p>
+            </div>
+            <Button
+              type="button"
+              className="h-11 sm:h-9"
+              onClick={handleStop}
+              disabled={stop.isPending}
+            >
+              {stop.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Square aria-hidden="true" />
+              )}
+              Stoppen
+            </Button>
+          </div>
+        ) : (
+          <form className="space-y-4" onSubmit={handleStart}>
+            <div className="space-y-2">
+              <Label htmlFor="timer-entry-title">Was machst du?</Label>
+              <Input
+                id="timer-entry-title"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
+            <ProjectField
+              id="timer-project"
+              value={projectPath}
+              onChange={setProjectPath}
+            />
+            <Button
+              type="submit"
+              className="h-11 sm:h-9"
+              disabled={start.isPending}
+            >
+              {start.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Play aria-hidden="true" />
+              )}
+              Timer starten
+            </Button>
+          </form>
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function toInstant(day: string, time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return berlinWallClock(day, hour, minute).toISOString();
+}
+
+function EntryForm({ day }: { day: string }) {
+  const create = useCreateEntry();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [projectPath, setProjectPath] = useState("");
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    create.mutate(
+      {
+        start: toInstant(day, from),
+        end: toInstant(day, to),
+        title,
+        notes,
+        projectPath,
+      },
+      {
+        onSuccess: (entry) => {
+          toast.success(
+            `${entry.kind === "work" ? "Arbeitszeit" : "Private Zeit"} gespeichert`,
+          );
+          setFrom(to);
+          setTo("");
+          setTitle("");
+          setNotes("");
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
+
+  return (
+    <Panel aria-labelledby="entry-form-title">
+      <PanelHeader title={<span id="entry-form-title">Nachtragen</span>} />
+      <PanelBody>
+        <form className="space-y-4" onSubmit={handleSubmit}>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="entry-from">Von</Label>
+              <Input
+                id="entry-from"
+                type="time"
+                required
+                value={from}
+                onChange={(event) => setFrom(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="entry-to">Bis</Label>
+              <Input
+                id="entry-to"
+                type="time"
+                required
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="entry-title">Titel</Label>
+            <Input
+              id="entry-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </div>
+          <ProjectField
+            id="entry-project"
+            value={projectPath}
+            onChange={setProjectPath}
+          />
+          <div className="space-y-2">
+            <Label htmlFor="entry-notes">Notiz</Label>
+            <Input
+              id="entry-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            className="h-11 sm:h-9"
+            disabled={create.isPending}
+          >
+            {create.isPending ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Plus aria-hidden="true" />
+            )}
+            Eintrag speichern
+          </Button>
+        </form>
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function DayEntries({ day }: { day: string }) {
+  const { data: entries, isLoading, error, refetch } = useDayEntries(day);
+  const remove = useDeleteEntry();
+  const total = entries?.reduce((sum, entry) => sum + entry.minutes, 0) ?? 0;
+
+  return (
+    <Panel aria-labelledby="day-entries-title">
+      <PanelHeader
+        title={<span id="day-entries-title">Einträge des Tages</span>}
+        meta={entries?.length ? `${formatDuration(total)} h` : undefined}
+      />
+      {error ? (
+        <ErrorState
+          title="Einträge konnten nicht geladen werden"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : isLoading ? null : !entries?.length ? (
+        <EmptyState title="Noch nichts erfasst" />
+      ) : (
+        <ul className="divide-y">
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex items-center gap-3 px-4 py-3">
+              <div className="w-24 shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                {formatTimeRange(entry.start, entry.end)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm">
+                  {entry.title || "Ohne Titel"}
+                </p>
+                <p className="truncate text-[13px] text-muted-foreground">
+                  {entry.projectPath || "Ohne Projekt"} ·{" "}
+                  {entry.kind === "work" ? "Arbeit" : "Privat"}
+                </p>
+              </div>
+              <div className="text-sm tabular-nums">
+                {formatDuration(entry.minutes)}
+              </div>
+              {entry.kind === "personal" || entry.source === "MANUAL" ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 sm:size-9"
+                  aria-label={`Eintrag ${entry.title ?? ""} löschen`}
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate(entry.id, {
+                      onError: (deleteError) =>
+                        toast.error(deleteError.message),
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              ) : (
+                // Platzhalter, damit die Spalten bündig bleiben
+                <span className="size-11 sm:size-9" aria-hidden="true" />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+export default function TrackPage() {
+  const [day, setDay] = useState(() => berlinTodayKey());
+
+  return (
+    <PageContainer width="form">
+      <PageHeader
+        title="Erfassen"
+        description="Timer starten oder Zeit nachtragen, für Arbeit und Privates."
+      />
+      <ProjectOptions />
+      <div className="space-y-6">
+        <TimerPanel />
+        <div className="flex items-end gap-3">
+          <div className="space-y-2">
+            <Label htmlFor="track-day">Tag</Label>
+            <Input
+              id="track-day"
+              type="date"
+              value={day}
+              onChange={(event) =>
+                setDay(event.target.value || berlinTodayKey())
+              }
+            />
+          </div>
+        </div>
+        <EntryForm day={day} />
+        <DayEntries day={day} />
+      </div>
+    </PageContainer>
+  );
+}
