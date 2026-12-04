@@ -55,8 +55,13 @@ func selfTest() throws {
     func inFocus(kind: UInt8 = 1, starting: Bool, at seconds: TimeInterval, bundle: String) -> [UInt8] {
         let time = at(seconds).timeIntervalSinceReferenceDate.bitPattern
         let timeBytes = (0..<8).map { UInt8(truncatingIfNeeded: time >> (8 * UInt64($0))) }
-        return [0x10, kind, 0x18, starting ? 1 : 0, 0x21] + timeBytes + [0x32, UInt8(bundle.utf8.count)] + Array(bundle.utf8)
-            + [0x4A, 3] + Array("1.0".utf8) // unbekanntes Feld wird übersprungen
+        // Einzeln zusammensetzen: eine lange Kette aus + überfordert die Typprüfung des Compilers
+        var bytes: [UInt8] = [0x10, kind, 0x18, starting ? 1 : 0, 0x21]
+        bytes += timeBytes
+        bytes += [0x32, UInt8(bundle.utf8.count)]
+        bytes += Array(bundle.utf8)
+        bytes += [0x4A, 3] + Array("1.0".utf8) // unbekanntes Feld wird übersprungen
+        return bytes
     }
     func segb(_ records: [(state: Int32, payload: [UInt8])], reserved: Int = 0) -> Data {
         func le32(_ v: Int32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: v >> (8 * Int32($0))) } }
