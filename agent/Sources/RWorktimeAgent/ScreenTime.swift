@@ -66,9 +66,16 @@ enum ScreenTime {
         rows.compactMap { row in
             let span = row.end.timeIntervalSince(row.start)
             guard span >= 1, span <= 86_400 else { return nil }
-            return Activity(device: "iphone:\(row.deviceId)", start: row.start, end: row.end,
+            return Activity(device: "\(devicePrefix(model: row.model)):\(row.deviceId)", start: row.start, end: row.end,
                             bundleId: row.bundleId, appName: row.bundleId, title: nil, path: nil)
         }
+    }
+
+    /// Geräteart aus dem Modell (iPhone14,3 → iphone); andere synchronisierte Geräte nicht als iPhone ausgeben.
+    static func devicePrefix(model: String?) -> String {
+        let model = model?.lowercased() ?? ""
+        for prefix in ["iphone", "ipad", "mac"] where model.hasPrefix(prefix) { return prefix }
+        return "device"
     }
 
     /// Nur Zahlen, keine Inhalte: Welche Quelle hat iPhone-Daten?

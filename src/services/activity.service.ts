@@ -11,19 +11,24 @@ const MAX_ACTIVITY_MS = 24 * 3_600_000;
 export const MAX_BATCH = 5000;
 const MAX_LIST = 5000;
 
+// Lange Titel und URLs werden gekürzt statt abgelehnt, damit ein Ausreißer
+// keinen ganzen Stapel des Agenten scheitern lässt
 const optional = (max: number) =>
   z
     .string()
-    .max(max)
     .nullish()
-    .transform((value) => value?.trim() || null);
+    .transform((value) => value?.trim().slice(0, max) || null);
 
 export const activitySchema = z.object({
   device: z.string().trim().min(1).max(200),
   start: z.iso.datetime({ offset: true }),
   end: z.iso.datetime({ offset: true }),
   bundleId: optional(300),
-  appName: z.string().trim().min(1).max(300),
+  appName: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((value) => value.slice(0, 300)),
   title: optional(2000),
   path: optional(4000),
 });

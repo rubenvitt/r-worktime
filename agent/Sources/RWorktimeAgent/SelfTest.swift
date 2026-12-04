@@ -30,13 +30,28 @@ func selfTest() throws {
     let gap = recorder.observe(editor, at: at(1000))
     try check(gap.count == 1 && gap[0].end == at(305), "Lücke endet beim letzten Sehen")
 
-    // Lange Aktivitäten werden geteilt
-    var long = Recorder(device: "mac:test", maxGap: 30, splitAfter: 300)
+    // Lange Aktivitäten werden geteilt, das rückdatierbare Fenster bleibt offen
+    var long = Recorder(device: "mac:test", maxGap: 30, splitAfter: 300, holdBack: 180)
     var parts: [Activity] = []
     for second in stride(from: 0.0, through: 700, by: 5) { parts += long.observe(editor, at: at(second)) }
     parts += long.finish(at: at(700))
-    try check(parts.count == 3 && parts[0].end == parts[1].start
-              && parts.last?.end == at(700), "lange Aktivität wird lückenlos geteilt")
+    try check(parts.count == 2 && parts[0].end == at(300) && parts[1].start == at(300)
+              && parts.last?.end == at(700), "lange Aktivität wird lückenlos geteilt: \(parts.map { ($0.start.timeIntervalSince(t0), $0.end.timeIntervalSince(t0)) })")
+
+    // Pause kurz vor der Teilungsgrenze: die Untätigkeit wird nicht mitgezählt
+    var paused = Recorder(device: "mac:test", maxGap: 30, splitAfter: 300, holdBack: 180)
+    var pausedParts: [Activity] = []
+    for second in stride(from: 0.0, through: 300, by: 5) { pausedParts += paused.observe(editor, at: at(second)) }
+    pausedParts += paused.observe(nil, at: at(125))
+    try check(pausedParts.count == 1 && pausedParts[0].end == at(125), "Untätigkeit vor der Teilung wird zurückdatiert")
+
+    // Überlange Felder werden gekürzt statt abgelehnt
+    var clip = Recorder(device: "mac:test")
+    _ = clip.observe(Sample(bundleId: "a", appName: "A", title: String(repeating: "x", count: 5000), path: nil), at: at(0))
+    let clipped = clip.finish(at: at(10))
+    try check(clipped.first?.title?.count == 2000, "Titel auf 2000 Zeichen gekürzt")
+    try check(ScreenTime.devicePrefix(model: "iPad13,1") == "ipad" && ScreenTime.devicePrefix(model: nil) == "device",
+              "Geräteart aus dem Modell")
 
     // iPhone-Zeilen: unplausible Längen fallen weg
     let rows = [

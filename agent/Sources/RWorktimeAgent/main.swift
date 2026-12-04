@@ -127,7 +127,10 @@ func doctor() throws {
 }
 
 func install() throws {
-    let binary = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
+    // argv[0] ist beim Aufruf über PATH nur der Name; der echte Pfad kommt vom Bundle
+    guard let binary = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
+        throw AgentError("Programmpfad nicht ermittelbar")
+    }
     let label = "dev.rubeen.r-worktime-agent"
     let plist: [String: Any] = [
         "Label": label,
@@ -141,6 +144,7 @@ func install() throws {
     try Paths.ensure()
     let target = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
     let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     try data.write(to: target, options: .atomic)
     print("""
