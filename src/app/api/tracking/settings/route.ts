@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readJson, withSessionUser } from "@/lib/tracking/route";
+import { aiSuggestionsEnabled } from "@/services/entry-suggestion.service";
 import { getWorkRoots, setWorkRoots } from "@/services/tracking.service";
 
 const settingsSchema = z.object({
@@ -7,7 +8,10 @@ const settingsSchema = z.object({
 });
 
 export const GET = withSessionUser(async (userId) => ({
-  data: { workProjectRoots: await getWorkRoots(userId) },
+  data: {
+    workProjectRoots: await getWorkRoots(userId),
+    aiSuggestions: aiSuggestionsEnabled(),
+  },
 }));
 
 export const PUT = withSessionUser(async (userId, request) => {

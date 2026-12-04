@@ -24,6 +24,7 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@auth/prisma-adapter": "^2.11.3",
     "@dotenvx/dotenvx": "^2.19.1",
     "@hookform/resolvers": "^5.7.1",

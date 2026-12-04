@@ -22,6 +22,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updater.beforeRelaunch = { [weak self] in self?.core?.finishCurrent() }
         updater.startSchedule()
         startCore()
+        if core == nil { showWindow() }
     }
 
     func applicationWillTerminate(_: Notification) {
@@ -45,46 +46,114 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Ein Eintrag für Menü und Fenster; ohne action ist es reine Statusanzeige.
+    private struct Entry {
+        let title: String
+        var action: Selector?
+        var key = ""
+        static let separator = Entry(title: "-")
+    }
+
+    private func entries() -> [Entry] {
+        var list: [Entry] = []
+        if let core {
+            list.append(Entry(title: core.paused ? "Pausiert" : "Zeichnet auf"))
+            list.append(Entry(title: "\(core.pendingCount) Aktivitäten noch nicht gesendet"))
+            list.append(Entry(title: "Server: \(core.config.server)"))
+        } else {
+            list.append(Entry(title: "Nicht eingerichtet"))
+        }
+        if !AXIsProcessTrusted() {
+            list.append(Entry(title: "Fenstertitel fehlen: Bedienungshilfen erlauben"))
+        }
+        list.append(.separator)
+        list.append(Entry(title: "Server einrichten …", action: #selector(configure)))
+        if let core {
+            list.append(Entry(title: core.paused ? "Fortsetzen" : "Pausieren", action: #selector(togglePause)))
+        }
+        list.append(Entry(title: "Bedienungshilfen öffnen …", action: #selector(openAccessibility)))
+        list.append(Entry(title: "Festplattenvollzugriff öffnen …", action: #selector(openFullDiskAccess)))
+        list.append(Entry(title: "Diagnose schreiben", action: #selector(writeDiagnosis)))
+        list.append(.separator)
+        list.append(Entry(title: "Version \(updater.currentVersion) · \(updater.lastStatus)"))
+        if updater.isEnabled {
+            list.append(Entry(title: "Nach Updates suchen", action: #selector(checkForUpdates)))
+        }
+        list.append(Entry(title: "Beenden", action: #selector(quit), key: "q"))
+        return list
+    }
+
     // Menü bei jedem Öffnen neu aufbauen, damit der Status stimmt
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let version = updater.currentVersion
-        if let core {
-            menu.addItem(info(core.paused ? "Pausiert" : "Zeichnet auf"))
-            menu.addItem(info("\(core.pendingCount) Aktivitäten noch nicht gesendet"))
-            menu.addItem(info("Server: \(core.config.server)"))
-        } else {
-            menu.addItem(info("Nicht eingerichtet"))
+        for entry in entries() {
+            if entry.title == Entry.separator.title {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(title: entry.title, action: entry.action, keyEquivalent: entry.key)
+            item.target = self
+            item.isEnabled = entry.action != nil
+            menu.addItem(item)
         }
-        if !AXIsProcessTrusted() {
-            menu.addItem(info("Fenstertitel fehlen: Bedienungshilfen erlauben"))
-        }
-        menu.addItem(.separator())
-        menu.addItem(item("Server einrichten …", #selector(configure)))
-        if let core {
-            menu.addItem(item(core.paused ? "Fortsetzen" : "Pausieren", #selector(togglePause)))
-        }
-        menu.addItem(item("Bedienungshilfen öffnen …", #selector(openAccessibility)))
-        menu.addItem(item("Festplattenvollzugriff öffnen …", #selector(openFullDiskAccess)))
-        menu.addItem(item("Diagnose schreiben", #selector(writeDiagnosis)))
-        menu.addItem(.separator())
-        menu.addItem(info("Version \(version) · \(updater.lastStatus)"))
-        if updater.isEnabled {
-            menu.addItem(item("Nach Updates suchen", #selector(checkForUpdates)))
-        }
-        menu.addItem(item("Beenden", #selector(quit), key: "q"))
     }
 
-    private func info(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
+    // MARK: Fenster – für ausgeblendete Menüleisten, geöffnet über Spotlight, Raycast oder Finder
+
+    private var window: NSWindow?
+    private var windowActions: [Selector] = []
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        showWindow()
+        return false
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        return item
+    private func showWindow() {
+        if window == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 300),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "R-Worktime Agent"
+            window.isReleasedWhenClosed = false
+            window.center()
+            self.window = window
+        }
+        refreshWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func refreshWindow() {
+        guard let window else { return }
+        windowActions = []
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        for entry in entries() {
+            if entry.title == Entry.separator.title {
+                let line = NSBox()
+                line.boxType = .separator
+                stack.addArrangedSubview(line)
+                line.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
+            } else if let action = entry.action {
+                let button = NSButton(title: entry.title, target: self, action: #selector(windowButton(_:)))
+                button.tag = windowActions.count
+                button.keyEquivalent = entry.key
+                if !entry.key.isEmpty { button.keyEquivalentModifierMask = .command }
+                windowActions.append(action)
+                stack.addArrangedSubview(button)
+            } else {
+                stack.addArrangedSubview(label(entry.title))
+            }
+        }
+        window.contentView = stack
+        window.setContentSize(stack.fittingSize)
+    }
+
+    @objc private func windowButton(_ sender: NSButton) {
+        perform(windowActions[sender.tag])
+        refreshWindow()
     }
 
     @objc private func configure() {
@@ -126,6 +195,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                        importScreenTime: screenTime.state == .on).save()
             if core == nil {
                 startCore()
+                refreshWindow()
             } else {
                 // Neustart statt Austausch: ein laufender Upload darf den neuen Token nicht an den alten Server schicken
                 relaunchApp()
@@ -144,6 +214,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePause() {
         core?.paused.toggle()
+        refreshWindow()  // auch wenn die Aktion aus dem Menü kam
     }
 
     @objc private func openAccessibility() {
