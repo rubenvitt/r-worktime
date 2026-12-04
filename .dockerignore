@@ -76,3 +76,5 @@ pids
 
 # Yarn Integrity file
 .yarn-integrity
+# Lokaler Agent (Swift), gehört nicht ins Server-Image
+agent

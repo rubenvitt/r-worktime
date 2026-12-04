@@ -34,6 +34,7 @@ model User {
   personalEntries PersonalEntry[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
+  activities    Activity[]
 
   @@index([email])
   @@map("users")
@@ -144,6 +145,27 @@ model ApiToken {
 
   @@index([userId])
   @@map("api_tokens")
+}
+
+// Bildschirm-Aktivität vom lokalen Agenten (Mac: App, Fenstertitel, URL;
+// iPhone: App aus der Bildschirmzeit). Rohsignal, zählt nirgends als Arbeitszeit.
+model Activity {
+  id        String   @id @default(cuid())
+  userId    String
+  device    String   // z. B. "mac:<Rechnername>" oder "iphone:<Geräte-ID>"
+  startTime DateTime
+  endTime   DateTime
+  bundleId  String?
+  appName   String
+  title     String?
+  path      String?  // URL oder Datei
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, device, startTime])
+  @@index([userId, startTime])
+  @@map("activities")
 }
 
 // Import Log - Historie der Timing-Importe

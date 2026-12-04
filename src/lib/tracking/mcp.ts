@@ -3,6 +3,11 @@
 
 import { z } from "zod";
 import {
+  activityQuerySchema,
+  hoursOfDay,
+  listActivities,
+} from "@/services/activity.service";
+import {
   createEntry,
   deleteEntry,
   entryInputSchema,
@@ -30,6 +35,7 @@ interface Tool {
 
 const idSchema = z.object({ id: z.string().min(1) });
 const noArgs = z.object({});
+const dayArgs = z.object({ date: z.iso.date() });
 
 const TIMES_HINT =
   "Zeiten als ISO 8601 mit Offset, z. B. 2026-12-04T09:00:00+01:00. Projektpfade mit ' ▸ ' getrennt, z. B. 'Ehrenamt ▸ DRK'. Pfade unter einer Arbeits-Wurzel (Standard 'Work') zählen als Arbeitszeit und für Überstunden, alles andere ist private Zeit.";
@@ -96,6 +102,24 @@ const TOOLS: Tool[] = [
       "Bekannte Projektpfade mit kind work|personal. Vor dem Anlegen nutzen, um vorhandene Pfade wiederzuverwenden.",
     schema: noArgs,
     run: (userId) => listProjects(userId),
+  },
+  {
+    name: "activities_list",
+    description:
+      "Bildschirm-Aktivität (Rohsignal vom lokalen Agenten): Gerät, Zeitraum, App, Fenstertitel und URL/Datei (iPhone nur App). search filtert App, Titel und Pfad, mehrere Begriffe mit | getrennt, z. B. 'github.com|Xcode'. Höchstens 5000 Zeilen, truncated zeigt Abschneiden.",
+    schema: activityQuerySchema,
+    run: (userId, query: z.infer<typeof activityQuerySchema>) =>
+      listActivities(userId, query),
+  },
+  {
+    name: "activity_hours",
+    description:
+      "Aktivität eines Berlin-Tages pro Stunde und Gerät mit den drei meistgenutzten Apps. Signal 'war ich da am Gerät?', keine Arbeitszeit.",
+    schema: dayArgs,
+    run: async (userId, { date }: z.infer<typeof dayArgs>) => ({
+      date,
+      hours: await hoursOfDay(userId, date),
+    }),
   },
   {
     name: "time_summary",

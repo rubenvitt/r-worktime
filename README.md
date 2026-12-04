@@ -176,6 +176,15 @@ bereit, z. B. für Claude Code:
 claude mcp add --transport http r-worktime https://<host>/api/mcp --header "Authorization: Bearer <token>"
 ```
 
+### Bildschirm-Aktivität
+
+Der lokale Agent in [`agent/`](agent/README.md) zeichnet App, Fenstertitel und URL am Mac und
+die iPhone-Bildschirmzeit auf und schickt sie per Token an `POST /api/tracking/activities`.
+Abfragen: `GET /api/tracking/activities?from=&to=&search=a|b` (Suche in App, Titel und Pfad)
+und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-Apps), per MCP als
+`activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
+Arbeitszeit.
+
 ## Urlaubsplaner
 
 Unter **Urlaubsplaner** (`/vacation`, Tastenkürzel `g l`) planst du Urlaub für das laufende
