@@ -12,37 +12,65 @@ Kleiner macOS-Agent, der die Bildschirm-Aktivität aufzeichnet und an r-worktime
 Aktivität ist ein Rohsignal: Sie zählt nirgends als Arbeitszeit. Abgeschlossene Abschnitte
 liegen bis zur Annahme durch den Server in `~/Library/Application Support/r-worktime-agent/queue.json`.
 
-## Einrichten
+## Installieren
+
+1. `R-Worktime-Agent.dmg` vom neuesten Release `agent-v…` laden
+   (<https://github.com/rubenvitt/r-worktime/releases>), öffnen und die App nach
+   **Programme** ziehen.
+2. App starten. Sie lebt in der Menüleiste (Uhr-Symbol) und meldet sich als Anmeldeobjekt an,
+   startet also mit jeder Anmeldung.
+3. Menü → **Server einrichten …**: Adresse und API-Token (Einstellungen → Erfassung & API).
+   Der Token landet im Schlüsselbund.
+4. Menü → **Bedienungshilfen öffnen …** (Fenstertitel) und **Festplattenvollzugriff öffnen …**
+   (Bildschirmzeit anderer Geräte), dort „R-Worktime Agent“ erlauben.
+
+Die Freigaben hängen an der Signatur (Developer ID) und bleiben über Updates erhalten.
+
+## Updates
+
+Die App fragt beim Start und alle 6 Stunden die GitHub-Releases ab. Gibt es ein neueres
+`agent-v…` mit `R-Worktime-Agent.zip`, lädt sie es, prüft die Signatur (Developer ID des
+Teams `H95J852PKP`, Bundle-ID `dev.rubeen.r-worktime-agent`), ersetzt sich selbst und startet
+neu. Ein Archiv mit fremder oder fehlender Signatur wird verworfen. Status und Version stehen
+im Menü.
+
+## Bauen und veröffentlichen
 
 ```bash
-cd agent
-swift build -c release
-mkdir -p ~/.local/bin && cp .build/release/r-worktime-agent ~/.local/bin/
-
-r-worktime-agent configure --server https://<dein-host>
-r-worktime-agent set-token            # Token aus Einstellungen → Erfassung & API einfügen, Enter
-r-worktime-agent install              # schreibt ~/Library/LaunchAgents/dev.rubeen.r-worktime-agent.plist
+scripts/package.sh 0.0.1          # ad hoc signiert, nur zum lokalen Testen (kein Auto-Update)
 ```
 
-Dann in **Systemeinstellungen → Datenschutz & Sicherheit** für `~/.local/bin/r-worktime-agent`
-erlauben:
+Der Workflow `.github/workflows/agent.yml` baut bei jedem PR, der `agent/` ändert, und lädt
+DMG und ZIP als Artefakt hoch. Bei Push auf `main` signiert und notarisiert er zusätzlich und
+veröffentlicht das Release `agent-v1.0.<Lauf>`. Dafür braucht das Repo diese Secrets, sonst
+entsteht kein Release:
 
-- **Bedienungshilfen** für Fenstertitel
-- **Festplattenvollzugriff** für die iPhone-Bildschirmzeit
+| Secret | Inhalt |
+|---|---|
+| `AGENT_SIGNING_CERT_P12_BASE64` | Zertifikat „Developer ID Application“ samt Schlüssel als .p12, base64 |
+| `AGENT_SIGNING_CERT_PASSWORD` | Passwort der .p12 |
+| `NOTARY_API_KEY_P8_BASE64` | App-Store-Connect-API-Key (Rolle Developer) als .p8, base64 |
+| `NOTARY_API_KEY_ID` | Key-ID dieses Keys |
+| `NOTARY_API_ISSUER_ID` | Issuer-ID aus App Store Connect → Integrationen |
 
-und den Agenten starten (Befehl gibt `install` aus). Nach jedem Neubau verlangt macOS die
-Berechtigungen erneut, weil sich die Signatur ändert.
+## Kommandozeile
 
-Optionen bei `configure`: `--no-titles` schickt nur Apps (keine Fenstertitel, keine URLs),
-`--no-screen-time` lässt das iPhone weg.
+Mit Argumenten läuft dasselbe Programm ohne Menüleiste:
+
+```bash
+AGENT="/Applications/R-Worktime Agent.app/Contents/MacOS/r-worktime-agent"
+"$AGENT" configure --server https://<dein-host> [--no-titles] [--no-screen-time]
+"$AGENT" set-token    # Token auf der Standardeingabe
+"$AGENT" run          # aufzeichnen ohne Menüleiste
+```
 
 ## Prüfen
 
 ```bash
-r-worktime-agent doctor     # Berechtigungen, Token, Datenquellen; Bericht in ~/Library/Logs/r-worktime-agent/doctor.json
-r-worktime-agent selftest   # interne Logik
+"$AGENT" doctor     # Berechtigungen, Token, Datenquellen; Bericht in ~/Library/Logs/r-worktime-agent/doctor.json
+"$AGENT" selftest   # interne Logik
 tail -f ~/Library/Logs/r-worktime-agent/agent.log
 ```
 
-`doctor` aus einem Terminal zeigt die Berechtigungen des Terminals, nicht die des Agenten.
-Unter launchd gelten die Freigaben des Agenten selbst.
+`doctor` aus einem Terminal zeigt die Berechtigungen des Terminals, nicht die der App.
+Menü → **Diagnose schreiben** erzeugt denselben Bericht mit den Freigaben der App.

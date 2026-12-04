@@ -178,7 +178,8 @@ claude mcp add --transport http r-worktime https://<host>/api/mcp --header "Auth
 
 ### Bildschirm-Aktivität
 
-Der lokale Agent in [`agent/`](agent/README.md) zeichnet App, Fenstertitel und URL am Mac und
+Der lokale Agent in [`agent/`](agent/README.md) (Menüleisten-App, DMG unter den Releases
+`agent-v…`, aktualisiert sich selbst) zeichnet App, Fenstertitel und URL am Mac und
 die iPhone-Bildschirmzeit auf und schickt sie per Token an `POST /api/tracking/activities`.
 Abfragen: `GET /api/tracking/activities?from=&to=&search=a|b` (Suche in App, Titel und Pfad)
 und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-Apps), per MCP als

@@ -64,4 +64,20 @@ func selfTest() throws {
     // Datumsformat passt zur API (ISO 8601)
     let json = String(data: try isoEncoder.encode(switched[0]), encoding: .utf8) ?? ""
     try check(json.contains("\"start\":\"2026-01-05T08:00:00Z\""), "ISO-8601-Datum: \(json)")
+
+    // Updater: Versionsvergleich und Auswahl des Releases
+    try check(Updater.isVersion("1.0.10", newerThan: "1.0.9") && !Updater.isVersion("1.0", newerThan: "1.0.0"),
+              "Versionen numerisch verglichen")
+    let releases = """
+        [{"tag_name":"v2.0.0","draft":false,"prerelease":false,"assets":[{"name":"R-Worktime-Agent.zip","browser_download_url":"https://x/a"}]},
+         {"tag_name":"agent-v1.0.12","draft":false,"prerelease":true,"assets":[{"name":"R-Worktime-Agent.zip","browser_download_url":"https://x/b"}]},
+         {"tag_name":"agent-v1.0.11","draft":false,"prerelease":false,"assets":[{"name":"R-Worktime-Agent.zip","browser_download_url":"https://x/c"}]},
+         {"tag_name":"agent-v1.0.10","draft":false,"prerelease":false,"assets":[{"name":"R-Worktime-Agent.zip","browser_download_url":"https://x/d"}]}]
+        """
+    let newest = try Updater.newestRelease(in: Data(releases.utf8), newerThan: "1.0.10")
+    try check(newest?.0 == "1.0.11" && newest?.1.absoluteString == "https://x/c", "neuestes Agent-Release ohne Vorabversion")
+    try check(try Updater.newestRelease(in: Data(releases.utf8), newerThan: "1.0.11") == nil, "kein Update, wenn aktuell")
+    // Unsignierte App wird abgelehnt
+    try check((try? Updater.verifySignature(of: URL(fileURLWithPath: "/System/Applications/Calculator.app"))) == nil,
+              "fremd signierte App wird abgelehnt")
 }

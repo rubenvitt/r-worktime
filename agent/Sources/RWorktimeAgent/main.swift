@@ -2,89 +2,31 @@ import AppKit
 import ApplicationServices
 
 // r-worktime-agent: zeichnet die Bildschirm-Aktivität des Macs (und die iPhone-Bildschirmzeit)
-// auf und schickt sie an r-worktime. Befehle siehe `usage`.
+// auf und schickt sie an r-worktime. Ohne Argumente Menüleisten-App, sonst Befehle siehe `usage`.
 
 let usage = """
+    R-Worktime Agent ohne Argumente startet die Menüleisten-App.
+
     r-worktime-agent <Befehl>
 
       configure --server <URL> [--no-titles] [--no-screen-time]
                          Server-Adresse und Optionen speichern
       set-token          API-Token von der Standardeingabe lesen und im Schlüsselbund ablegen
-      run                aufzeichnen und senden (so startet ihn launchd)
+      run                aufzeichnen und senden, ohne Menüleiste
       doctor             Berechtigungen und Datenquellen prüfen, Bericht nach
                          ~/Library/Logs/r-worktime-agent/doctor.json
-      install            LaunchAgent-Datei schreiben (startet nichts)
       selftest           interne Logik prüfen
     """
 
-struct State: Codable {
-    /// Bis hierhin (Erstellungszeit in knowledgeC) ist die iPhone-Bildschirmzeit übernommen
-    var screenTimeImportedUntil: Date?
-
-    static func load() -> State {
-        (try? isoDecoder.decode(State.self, from: Data(contentsOf: Paths.state))) ?? State()
-    }
-
-    func save() {
-        try? isoEncoder.encode(self).write(to: Paths.state, options: .atomic)
-    }
-}
-
-func macDeviceName() -> String {
-    "mac:" + (Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
-}
-
+/// Kommandozeilenmodus ohne Menüleiste, z. B. zum Testen im Terminal.
 func runAgent() throws -> Never {
-    let config = try Config.load()
+    let core = AgentCore(config: try Config.load())
     try Paths.ensure()
-    let uploader = Uploader(config: config)
-    var recorder = Recorder(device: macDeviceName())
-    var sampler = MacSampler()
-    sampler.sendTitles = config.sendTitles
-    var state = State.load()
-
-    if config.sendTitles && !AXIsProcessTrusted() {
-        log("Ohne Bedienungshilfen-Berechtigung fehlen Fenstertitel (Systemeinstellungen → Datenschutz & Sicherheit)")
-    }
-    log("Läuft für \(macDeviceName()), \(uploader.count) Aktivitäten offen")
-
-    func tick() {
-        let now = Date()
-        let idle = sampler.idleSeconds()
-        let closed = idle >= sampler.idleThreshold
-            ? recorder.observe(nil, at: now.addingTimeInterval(-idle))
-            : recorder.observe(sampler.sample(), at: now)
-        uploader.enqueue(closed)
-    }
-
-    func importScreenTime() {
-        guard config.importScreenTime else { return }
-        // Erster Lauf: die letzten 7 Tage
-        let since = state.screenTimeImportedUntil ?? Date().addingTimeInterval(-7 * 86_400)
-        do {
-            let rows = try ScreenTime.remoteUsage(since: since)
-            guard let last = rows.last else { return }
-            uploader.enqueue(ScreenTime.activities(from: rows))
-            state.screenTimeImportedUntil = last.created
-            state.save()
-            log("\(rows.count) iPhone-Einträge übernommen")
-        } catch {
-            log("iPhone-Bildschirmzeit: \(error)")
-        }
-    }
-
-    let timers = [
-        Timer(timeInterval: 5, repeats: true) { _ in tick() },
-        Timer(timeInterval: 60, repeats: true) { _ in uploader.flush() },
-        Timer(timeInterval: 900, repeats: true) { _ in importScreenTime() },
-    ]
-    timers.forEach { RunLoop.main.add($0, forMode: .common) }
-
-    // Beim Beenden (launchctl, Abmelden) die laufende Aktivität sichern
+    core.start()
+    // Beim Beenden (Strg-C, launchctl) die laufende Aktivität sichern
     let stop: () -> Void = {
-        uploader.enqueue(recorder.finish(at: Date()))
-        uploader.persist()
-        log("Beendet, \(uploader.count) Aktivitäten offen")
+        core.finishCurrent()
+        log("Beendet, \(core.pendingCount) Aktivitäten offen")
         exit(0)
     }
     var sources: [DispatchSourceSignal] = []
@@ -95,14 +37,7 @@ func runAgent() throws -> Never {
         source.resume()
         sources.append(source)
     }
-    // Vor dem Ruhezustand abschließen, damit die Lücke nicht mitzählt
-    NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
-    ) { _ in uploader.enqueue(recorder.finish(at: Date())) }
-
-    importScreenTime()
-    uploader.flush()
-    withExtendedLifetime((timers, sources)) { RunLoop.main.run() }
+    withExtendedLifetime((core, sources)) { RunLoop.main.run() }
     exit(0)
 }
 
@@ -124,37 +59,6 @@ func doctor() throws {
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     try data.write(to: Paths.doctor, options: .atomic)
     print(String(data: data, encoding: .utf8) ?? "")
-}
-
-func install() throws {
-    // argv[0] ist beim Aufruf über PATH nur der Name; der echte Pfad kommt vom Bundle
-    guard let binary = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
-        throw AgentError("Programmpfad nicht ermittelbar")
-    }
-    let label = "dev.rubeen.r-worktime-agent"
-    let plist: [String: Any] = [
-        "Label": label,
-        "ProgramArguments": [binary.path, "run"],
-        "RunAtLoad": true,
-        "KeepAlive": true,
-        "ProcessType": "Interactive",
-        "StandardOutPath": Paths.logs.appendingPathComponent("agent.log").path,
-        "StandardErrorPath": Paths.logs.appendingPathComponent("agent.log").path,
-    ]
-    try Paths.ensure()
-    let target = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/LaunchAgents/\(label).plist")
-    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-    try data.write(to: target, options: .atomic)
-    print("""
-        LaunchAgent geschrieben: \(target.path)
-        Starten mit:  launchctl bootstrap gui/\(getuid()) \(target.path)
-        Stoppen mit:  launchctl bootout gui/\(getuid())/\(label)
-        Danach in Systemeinstellungen → Datenschutz & Sicherheit erlauben:
-          Bedienungshilfen (Fenstertitel) und Festplattenvollzugriff (iPhone) für
-          \(binary.path)
-        """)
 }
 
 func argumentValue(_ name: String) -> String? {
@@ -185,14 +89,17 @@ do {
         try runAgent()
     case "doctor":
         try doctor()
-    case "install":
-        try install()
     case "selftest":
         try selfTest()
         print("selftest ok")
+    case nil:
+        runMenuBarApp()
+    case let other? where other.hasPrefix("-psn_"):
+        // Ältere macOS-Versionen hängen beim Start aus dem Finder eine Prozessnummer an
+        runMenuBarApp()
     default:
         print(usage)
-        exit(CommandLine.arguments.count > 1 ? 1 : 0)
+        exit(1)
     }
 } catch {
     FileHandle.standardError.write(Data("Fehler: \(error)\n".utf8))
