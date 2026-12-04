@@ -31,6 +31,10 @@ model User {
   absences      Absence[]
   absenceSyncLogs AbsenceSyncLog[]
   vacationDrafts VacationDraft[]
+  personalEntries PersonalEntry[]
+  runningTimer  RunningTimer?
+  apiTokens     ApiToken[]
+  activities    Activity[]
 
   @@index([email])
   @@map("users")
@@ -43,6 +47,7 @@ model UserSettings {
   weeklyWorkHours    Decimal  @default(40.0) @db.Decimal(4, 2)
   workDays           Int[]    @default([1, 2, 3, 4, 5]) // 0=Sonntag, 1=Montag, ..., 6=Samstag
   annualVacationDays Decimal  @default(30) @db.Decimal(4, 1) // Jahresurlaubsanspruch in Tagen
+  workProjectRoots   String[] @default(["Work"]) // Projektwurzeln der Arbeitszeit; alles andere ist privat
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -86,6 +91,81 @@ model TimeEntry {
   @@index([importLogId])
   @@index([absenceId])
   @@map("time_entries")
+}
+
+// Private Zeit (alles außerhalb der Arbeits-Projektwurzeln). Bewusst eine eigene
+// Tabelle: Überstunden, Auffüllen und Sync sehen nur time_entries.
+model PersonalEntry {
+  id          String      @id @default(cuid())
+  userId      String
+  date        DateTime    @db.Date
+  startTime   DateTime
+  endTime     DateTime
+  duration    Decimal     @db.Decimal(5, 2) // In Stunden
+  title       String?
+  notes       String?
+  projectPath String?     // Segmente mit " ▸ " verbunden
+  externalId  String?     // Stabile ID der Quelle (z. B. Timing "self")
+  source      EntrySource @default(MANUAL)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, externalId])
+  @@index([userId, date, startTime])
+  @@map("personal_entries")
+}
+
+// Laufender Timer, höchstens einer je Nutzer; beim Stoppen wird daraus ein Eintrag
+model RunningTimer {
+  userId      String   @id
+  startTime   DateTime
+  title       String?
+  notes       String?
+  projectPath String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("running_timers")
+}
+
+// Persönliche API-Tokens (Bearer) für API und MCP; gespeichert wird nur der SHA-256-Hash
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  hint       String    // letzte 4 Zeichen zur Wiedererkennung
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_tokens")
+}
+
+// Bildschirm-Aktivität vom lokalen Agenten (Mac: App, Fenstertitel, URL;
+// iPhone: App aus der Bildschirmzeit). Rohsignal, zählt nirgends als Arbeitszeit.
+model Activity {
+  id        String   @id @default(cuid())
+  userId    String
+  device    String   // z. B. "mac:<Rechnername>" oder "iphone:<Geräte-ID>"
+  startTime DateTime
+  endTime   DateTime
+  bundleId  String?
+  appName   String
+  title     String?
+  path      String?  // URL oder Datei
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, device, startTime])
+  @@index([userId, startTime])
+  @@map("activities")
 }
 
 // Import Log - Historie der Timing-Importe

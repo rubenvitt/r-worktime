@@ -24,6 +24,7 @@ export function AppShell({
   useHotkeys({
     "g h": () => router.push("/dashboard"),
     "g w": () => router.push(currentWeekHref()),
+    "g r": () => router.push("/track"),
     "g s": () => router.push("/timesheet"),
     "g p": () => router.push("/problems"),
     "g u": () => router.push("/overtime"),

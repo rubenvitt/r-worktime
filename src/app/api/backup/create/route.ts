@@ -14,39 +14,49 @@ export async function POST(request: NextRequest) {
     const { includeSettings = true } = body;
 
     // Get all user data
-    const [user, userSettings, timeEntries, travelDays, absences] =
-      await Promise.all([
-        prisma.user.findUnique({
-          where: { id: session.user.id },
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            role: true,
-            createdAt: true,
-          },
-        }),
-        includeSettings
-          ? prisma.userSettings.findUnique({
-              where: { userId: session.user.id },
-            })
-          : null,
-        prisma.timeEntry.findMany({
-          where: { userId: session.user.id },
-          orderBy: { date: "asc" },
-        }),
-        prisma.travelDay.findMany({
-          where: { userId: session.user.id },
-          orderBy: { date: "asc" },
-          select: { date: true, isTravel: true },
-        }),
-        // Abwesenheiten (Timewarp und Dialog); Kalender-Integration und
-        // Abgleichsprotokoll bleiben bewusst draußen (geheime Feed-URL)
-        prisma.absence.findMany({
-          where: { userId: session.user.id },
-          orderBy: { startDate: "asc" },
-        }),
-      ]);
+    const [
+      user,
+      userSettings,
+      timeEntries,
+      personalEntries,
+      travelDays,
+      absences,
+    ] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          createdAt: true,
+        },
+      }),
+      includeSettings
+        ? prisma.userSettings.findUnique({
+            where: { userId: session.user.id },
+          })
+        : null,
+      prisma.timeEntry.findMany({
+        where: { userId: session.user.id },
+        orderBy: { date: "asc" },
+      }),
+      prisma.personalEntry.findMany({
+        where: { userId: session.user.id },
+        orderBy: { startTime: "asc" },
+      }),
+      prisma.travelDay.findMany({
+        where: { userId: session.user.id },
+        orderBy: { date: "asc" },
+        select: { date: true, isTravel: true },
+      }),
+      // Abwesenheiten (Timewarp und Dialog); Kalender-Integration und
+      // Abgleichsprotokoll bleiben bewusst draußen (geheime Feed-URL)
+      prisma.absence.findMany({
+        where: { userId: session.user.id },
+        orderBy: { startDate: "asc" },
+      }),
+    ]);
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -106,6 +116,19 @@ export async function POST(request: NextRequest) {
           absenceId: entry.absenceId,
           createdAt: entry.createdAt.toISOString(),
           updatedAt: entry.updatedAt.toISOString(),
+        })),
+        // Private Zeit; der Restore übernimmt sie noch nicht, ältere Backups haben das Feld nicht
+        personalEntries: personalEntries.map((entry) => ({
+          id: entry.id,
+          date: dateKeyFromDbDate(entry.date),
+          startTime: entry.startTime.toISOString(),
+          endTime: entry.endTime.toISOString(),
+          duration: entry.duration.toString(),
+          title: entry.title,
+          notes: entry.notes,
+          projectPath: entry.projectPath,
+          externalId: entry.externalId,
+          source: entry.source,
         })),
         // Reisetag-Festlegungen; ältere Backups haben dieses Feld nicht
         travelDays: travelDays.map((day) => ({

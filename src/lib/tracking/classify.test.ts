@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { classifyProjectPath, hoursBetween, joinDescription } from "./classify";
+import { summarizeEntries } from "./summary";
+
+describe("classifyProjectPath", () => {
+  const roots = ["Work"];
+
+  it("ordnet Pfade unter einer Arbeits-Wurzel der Arbeit zu", () => {
+    expect(classifyProjectPath("Work ▸ Kunde A", roots)).toEqual({
+      kind: "work",
+      type: "WORK",
+    });
+    expect(classifyProjectPath("Work ▸ Firma ▸ Urlaub", roots)).toEqual({
+      kind: "work",
+      type: "VACATION",
+    });
+  });
+
+  it("vergleicht segmentweise und behandelt alles andere als privat", () => {
+    expect(classifyProjectPath("Workshop", roots).kind).toBe("personal");
+    expect(classifyProjectPath("Ehrenamt ▸ Verein", roots).kind).toBe(
+      "personal",
+    );
+    expect(classifyProjectPath(null, roots).kind).toBe("personal");
+  });
+});
+
+describe("Hilfen", () => {
+  it("verbindet Titel und Notiz wie der Timing-Import", () => {
+    expect(joinDescription("Titel", "Notiz")).toBe("Titel - Notiz");
+    expect(joinDescription(null, " ")).toBeNull();
+  });
+
+  it("rechnet Stunden auf zwei Stellen", () => {
+    expect(
+      hoursBetween(
+        new Date("2026-01-05T08:00:00Z"),
+        new Date("2026-01-05T09:20:00Z"),
+      ),
+    ).toBe(1.33);
+  });
+});
+
+describe("summarizeEntries", () => {
+  it("summiert nach Art, oberster Ebene und Projekt", () => {
+    const summary = summarizeEntries([
+      { kind: "work", minutes: 90, projectPath: "Work ▸ A" },
+      { kind: "work", minutes: 30, projectPath: "Work ▸ B" },
+      { kind: "personal", minutes: 60, projectPath: "Ehrenamt ▸ Verein" },
+      { kind: "personal", minutes: 15, projectPath: null },
+    ]);
+    expect(summary.totalMinutes).toBe(195);
+    expect(summary.byKind).toEqual({ work: 120, personal: 75 });
+    expect(summary.byTopLevel).toEqual({
+      Work: 120,
+      Ehrenamt: 60,
+      "(ohne Projekt)": 15,
+    });
+    expect(summary.byProject["Work ▸ A"]).toBe(90);
+  });
+});

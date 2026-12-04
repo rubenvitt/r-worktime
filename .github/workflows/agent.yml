@@ -1,0 +1,92 @@
+name: Agent (macOS)
+
+# PR: bauen, Selbsttest, ad hoc signiertes Paket als Artefakt (ohne Secrets).
+# main: zusätzlich signieren, notarisieren und als Release agent-v<Version> veröffentlichen.
+# Die installierten Agenten holen sich dieses Release automatisch (Updater.swift).
+
+on:
+  pull_request:
+    paths: ["agent/**", ".github/workflows/agent.yml"]
+  push:
+    branches: [main]
+    paths: ["agent/**", ".github/workflows/agent.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: agent
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      RELEASE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      HAS_SIGNING: ${{ secrets.AGENT_SIGNING_CERT_P12_BASE64 != '' && secrets.AGENT_SIGNING_CERT_PASSWORD != '' && secrets.NOTARY_API_KEY_P8_BASE64 != '' && secrets.NOTARY_API_KEY_ID != '' && secrets.NOTARY_API_ISSUER_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Selbsttest
+        run: swift build && .build/debug/r-worktime-agent selftest
+
+      - name: Zertifikat in temporären Schlüsselbund
+        if: env.RELEASE == 'true' && env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.AGENT_SIGNING_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.AGENT_SIGNING_CERT_PASSWORD }}
+          NOTARY_P8: ${{ secrets.NOTARY_API_KEY_P8_BASE64 }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 24)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$NOTARY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # shellcheck disable=SC2046 # Liste bewusst aufteilen
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Paket (signiert und notarisiert)
+        if: env.RELEASE == 'true' && env.HAS_SIGNING == 'true'
+        env:
+          NOTARY_KEY_PATH: ${{ runner.temp }}/notary.p8
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: scripts/package.sh "$VERSION" "Developer ID Application"
+
+      - name: Paket (ad hoc)
+        if: env.RELEASE != 'true' || env.HAS_SIGNING != 'true'
+        run: scripts/package.sh "$VERSION"
+
+      - name: Hinweis auf fehlende Secrets
+        if: env.RELEASE == 'true' && env.HAS_SIGNING != 'true'
+        run: echo "::notice::Kein Release, weil die Signier-Secrets fehlen (siehe agent/README.md)."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R-Worktime-Agent-${{ env.VERSION }}
+          path: |
+            agent/dist/R-Worktime-Agent.dmg
+            agent/dist/R-Worktime-Agent.zip
+
+      - name: Release veröffentlichen
+        if: env.RELEASE == 'true' && env.HAS_SIGNING == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "agent-v$VERSION" dist/R-Worktime-Agent.dmg dist/R-Worktime-Agent.zip \
+            --target "$GITHUB_SHA" --title "R-Worktime Agent $VERSION" \
+            --notes "Mac-Agent für r-worktime. Installieren: DMG öffnen, App nach Programme ziehen. Installierte Agenten aktualisieren sich selbst."
+
+      - name: Schlüsselbund aufräumen
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8"

@@ -5,6 +5,7 @@
 
 ## Features
 
+- ⏱️ **Erfassen** - Timer und Nachträge für Arbeit und Privates, mit API und MCP-Server
 - 📊 **Import** - JSON-Daten aus Timing App importieren oder direkt per Timing-API synchronisieren
 - ⏰ **Überstunden** - Automatische Berechnung von Plus-/Minusstunden
 - 📅 **Wochenansicht** - Detaillierte Aufschlüsselung nach Kalenderwochen
@@ -138,6 +139,52 @@ Korrekturen ersetzt der nächste Sync oder Import dieses Tages.
   Alt-Backup einen vorhandenen Eintrag, bleiben dessen Quelle und Timing-ID erhalten.
 - **Stundenzettel:** Bei manuellen, Bulk-Fill- und Feiertags-Einträgen zählt die
   eingetragene Dauer, nicht die Spanne zwischen Start und Ende.
+
+## Eigene Erfassung
+
+r-worktime erfasst Zeit auch selbst, ohne Timing: unter **Erfassen** (`/track`) per Timer oder
+als Nachtrag, für Arbeit und Privates.
+
+- **Arbeit oder privat** entscheidet der Projektpfad. Pfade unter einer Arbeits-Wurzel
+  (Einstellungen → Erfassung & API, Default `Work`) landen in `time_entries` und zählen für
+  Überstunden und Stundenzettel. Alles andere landet in `personal_entries` und berührt Saldo,
+  Auffüllen und Sync nicht.
+- **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
+  beim Stoppen nichts gespeichert.
+- Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem
+  Feiertagsimport oder dem Auffüllen kommt, bleibt unangetastet.
+
+### API und MCP
+
+Unter Einstellungen → Erfassung & API legst du einen Token an (`rwt_…`, nur einmal sichtbar,
+gespeichert wird der SHA-256-Hash). Mit `Authorization: Bearer <token>`:
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET / POST | `/api/tracking/entries?from=&to=` | Einträge eines Zeitraums (Berlin-Tage) / anlegen |
+| PATCH / DELETE | `/api/tracking/entries/:id` | ändern (neue ID) / löschen |
+| GET / POST / DELETE | `/api/tracking/timer` | Status / starten / stoppen |
+| GET | `/api/tracking/projects` | bekannte Projektpfade |
+| GET | `/api/tracking/summary?from=&to=` | Minuten gesamt, nach Art, Ebene, Projekt |
+
+Zeiten als ISO 8601 mit Offset (`2026-01-05T09:00:00+01:00`), Projektpfade mit ` ▸ `.
+
+Derselbe Funktionsumfang steht als MCP-Server (Streamable HTTP, nur Token) unter `/api/mcp`
+bereit, z. B. für Claude Code:
+
+```bash
+claude mcp add --transport http r-worktime https://<host>/api/mcp --header "Authorization: Bearer <token>"
+```
+
+### Bildschirm-Aktivität
+
+Der lokale Agent in [`agent/`](agent/README.md) (Menüleisten-App, DMG unter den Releases
+`agent-v…`, aktualisiert sich selbst) zeichnet App, Fenstertitel und URL am Mac und
+die iPhone-Bildschirmzeit auf und schickt sie per Token an `POST /api/tracking/activities`.
+Abfragen: `GET /api/tracking/activities?from=&to=&search=a|b` (Suche in App, Titel und Pfad)
+und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-Apps), per MCP als
+`activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
+Arbeitszeit.
 
 ## Urlaubsplaner
 

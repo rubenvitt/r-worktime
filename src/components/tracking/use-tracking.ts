@@ -1,0 +1,146 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
+import type {
+  ProjectInfo,
+  RunningTimerView,
+  TrackedEntry,
+} from "@/services/tracking.service";
+
+const TRACKING_KEY = ["tracking"] as const;
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body?.success) {
+    throw new Error(
+      body?.error ?? `Anfrage fehlgeschlagen (HTTP ${response.status})`,
+    );
+  }
+  return body.data as T;
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+export function useTimer() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "timer"],
+    queryFn: () => request<RunningTimerView | null>("/api/tracking/timer"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDayEntries(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "entries", day],
+    queryFn: () =>
+      request<TrackedEntry[]>(`/api/tracking/entries?from=${day}&to=${day}`),
+  });
+}
+
+export function useProjects() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "projects"],
+    queryFn: () => request<ProjectInfo[]>("/api/tracking/projects"),
+  });
+}
+
+/** Mutation, die danach Erfassung, Saldo und Berichte neu lädt. */
+function useTrackingMutation<A, R>(fn: (args: A) => Promise<R>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [...TRACKING_KEY] });
+      invalidateEntryDependentQueries(queryClient);
+    },
+  });
+}
+
+export interface EntryFormInput {
+  start: string;
+  end: string;
+  title?: string | null;
+  notes?: string | null;
+  projectPath?: string | null;
+}
+
+export function useStartTimer() {
+  return useTrackingMutation((input: Omit<EntryFormInput, "start" | "end">) =>
+    request("/api/tracking/timer", json("POST", input)),
+  );
+}
+
+export function useStopTimer() {
+  return useTrackingMutation((options?: { discard?: boolean }) =>
+    request<{ entry: TrackedEntry | null }>(
+      options?.discard
+        ? "/api/tracking/timer?discard=1"
+        : "/api/tracking/timer",
+      json("DELETE"),
+    ),
+  );
+}
+
+export function useCreateEntry() {
+  return useTrackingMutation((input: EntryFormInput) =>
+    request<TrackedEntry>("/api/tracking/entries", json("POST", input)),
+  );
+}
+
+export function useDeleteEntry() {
+  return useTrackingMutation((id: string) =>
+    request(`/api/tracking/entries/${id}`, json("DELETE")),
+  );
+}
+
+export interface ApiTokenView {
+  id: string;
+  name: string;
+  hint: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export function useWorkRoots() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "settings"],
+    queryFn: () =>
+      request<{ workProjectRoots: string[] }>("/api/tracking/settings"),
+  });
+}
+
+export function useSaveWorkRoots() {
+  return useTrackingMutation((workProjectRoots: string[]) =>
+    request("/api/tracking/settings", json("PUT", { workProjectRoots })),
+  );
+}
+
+export function useApiTokens() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "tokens"],
+    queryFn: () => request<ApiTokenView[]>("/api/tracking/tokens"),
+  });
+}
+
+export function useCreateApiToken() {
+  return useTrackingMutation((name: string) =>
+    request<ApiTokenView & { token: string }>(
+      "/api/tracking/tokens",
+      json("POST", { name }),
+    ),
+  );
+}
+
+export function useDeleteApiToken() {
+  return useTrackingMutation((id: string) =>
+    request(`/api/tracking/tokens/${id}`, json("DELETE")),
+  );
+}

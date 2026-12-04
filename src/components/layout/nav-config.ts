@@ -9,12 +9,14 @@ import {
   Palmtree,
   Scale,
   Settings,
+  Timer,
 } from "lucide-react";
 import { berlinTodayKey, isoWeekOf } from "@/lib/dates";
 
 export type NavKey =
   | "overview"
   | "week"
+  | "track"
   | "timesheet"
   | "problems"
   | "overtime"
@@ -26,6 +28,7 @@ export type NavKey =
 export const ACTIVE_RULES: ReadonlyArray<readonly [RegExp, NavKey]> = [
   [/^\/dashboard(\/|$)/, "overview"],
   [/^\/(week|statistics)(\/|$)/, "week"],
+  [/^\/track(\/|$)/, "track"],
   [/^\/timesheet(\/|$)/, "timesheet"],
   [/^\/problems(\/|$)/, "problems"],
   [/^\/overtime(\/|$)/, "overtime"],
@@ -73,6 +76,13 @@ export const NAV_ITEMS: NavItem[] = [
     href: () => currentWeekHref(),
     icon: CalendarRange,
     shortcut: "g w",
+  },
+  {
+    key: "track",
+    label: "Erfassen",
+    href: "/track",
+    icon: Timer,
+    shortcut: "g r",
   },
   {
     key: "timesheet",

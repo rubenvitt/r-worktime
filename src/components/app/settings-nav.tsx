@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 const ITEMS = [
   { href: "/settings/overtime", label: "Arbeitszeit" },
+  { href: "/settings/tracking", label: "Erfassung & API" },
   { href: "/settings/timing", label: "Timing-Sync" },
   { href: "/settings/calendar", label: "Kalender" },
   { href: "/upload", label: "Datei-Import" },
