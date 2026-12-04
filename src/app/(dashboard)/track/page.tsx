@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Play, Plus, Square, Trash2 } from "lucide-react";
+import { Loader2, Play, Plus, Sparkles, Square, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
@@ -10,20 +10,23 @@ import { PageHeader } from "@/components/app/page-header";
 import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { StatusBadge } from "@/components/app/status-badge";
 import {
+  useActivityBlocks,
   useCreateEntry,
   useDayEntries,
   useDeleteEntry,
   useProjects,
   useStartTimer,
   useStopTimer,
+  useSuggestEntry,
   useTimer,
+  useWorkRoots,
 } from "@/components/tracking/use-tracking";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { berlinWallClock } from "@/lib/absence-range";
 import { berlinTodayKey } from "@/lib/dates";
-import { formatDuration, formatTimeRange } from "@/lib/format";
+import { clock, formatDuration, formatTimeRange } from "@/lib/format";
 
 const PROJECT_LIST_ID = "tracking-projects";
 
@@ -212,13 +215,105 @@ function toInstant(day: string, time: string): string {
   return berlinWallClock(day, hour, minute).toISOString();
 }
 
-function EntryForm({ day }: { day: string }) {
+interface EntryDraft {
+  id: number;
+  from: string;
+  to: string;
+  title: string;
+  notes: string;
+  projectPath: string;
+}
+
+const EMPTY_DRAFT: EntryDraft = {
+  id: 0,
+  from: "",
+  to: "",
+  title: "",
+  notes: "",
+  projectPath: "",
+};
+
+function ActivityBlocks({
+  day,
+  onPick,
+}: {
+  day: string;
+  onPick: (draft: Omit<EntryDraft, "id">) => void;
+}) {
+  const { data: blocks } = useActivityBlocks(day);
+  if (!blocks?.length) return null;
+
+  return (
+    <Panel aria-labelledby="activity-blocks-title">
+      <PanelHeader
+        title={<span id="activity-blocks-title">Aktivität ohne Eintrag</span>}
+        meta={`${formatDuration(blocks.reduce((sum, block) => sum + block.minutes, 0))} h`}
+      />
+      <ul className="divide-y">
+        {blocks.map((block) => (
+          <li key={block.start} className="flex items-center gap-3 px-4 py-3">
+            <div className="w-24 shrink-0 text-[13px] tabular-nums text-muted-foreground">
+              {formatTimeRange(block.start, block.end)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm">
+                {[...block.apps, ...block.labels].join(" · ")}
+              </p>
+              {block.suggestion ? (
+                <p className="truncate text-[13px] text-muted-foreground">
+                  Vorschlag: {block.suggestion.title || "Ohne Titel"} ·{" "}
+                  {block.suggestion.projectPath || "Ohne Projekt"}
+                </p>
+              ) : null}
+            </div>
+            <div className="text-sm tabular-nums">
+              {formatDuration(block.minutes)}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 sm:h-9"
+              onClick={() =>
+                onPick({
+                  from: clock(new Date(block.start)),
+                  to: clock(new Date(block.end)),
+                  title: block.suggestion?.title ?? "",
+                  notes: block.suggestion?.notes ?? "",
+                  projectPath: block.suggestion?.projectPath ?? "",
+                })
+              }
+            >
+              Übernehmen
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
   const create = useCreateEntry();
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [title, setTitle] = useState("");
-  const [notes, setNotes] = useState("");
-  const [projectPath, setProjectPath] = useState("");
+  const suggest = useSuggestEntry();
+  const { data: settings } = useWorkRoots();
+  const [from, setFrom] = useState(draft.from);
+  const [to, setTo] = useState(draft.to);
+  const [title, setTitle] = useState(draft.title);
+  const [notes, setNotes] = useState(draft.notes);
+  const [projectPath, setProjectPath] = useState(draft.projectPath);
+
+  const handleSuggest = () =>
+    suggest.mutate(
+      { start: toInstant(day, from), end: toInstant(day, to) },
+      {
+        onSuccess: (suggestion) => {
+          setTitle(suggestion.title);
+          setProjectPath(suggestion.projectPath);
+          setNotes(suggestion.notes);
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -293,18 +388,36 @@ function EntryForm({ day }: { day: string }) {
               onChange={(event) => setNotes(event.target.value)}
             />
           </div>
-          <Button
-            type="submit"
-            className="h-11 sm:h-9"
-            disabled={create.isPending}
-          >
-            {create.isPending ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus aria-hidden="true" />
-            )}
-            Eintrag speichern
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="submit"
+              className="h-11 sm:h-9"
+              disabled={create.isPending}
+            >
+              {create.isPending ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus aria-hidden="true" />
+              )}
+              Eintrag speichern
+            </Button>
+            {settings?.aiSuggestions ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 sm:h-9"
+                onClick={handleSuggest}
+                disabled={!from || !to || suggest.isPending}
+              >
+                {suggest.isPending ? (
+                  <Loader2 className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles aria-hidden="true" />
+                )}
+                KI-Vorschlag
+              </Button>
+            ) : null}
+          </div>
         </form>
       </PanelBody>
     </Panel>
@@ -380,6 +493,15 @@ function DayEntries({ day }: { day: string }) {
 
 export default function TrackPage() {
   const [day, setDay] = useState(() => berlinTodayKey());
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+
+  const pick = (values: Omit<EntryDraft, "id">) => {
+    // neue id baut das Formular mit den übernommenen Werten neu auf
+    setDraft((current) => ({ ...values, id: current.id + 1 }));
+    document
+      .getElementById("entry-form-title")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <PageContainer width="form">
@@ -403,7 +525,8 @@ export default function TrackPage() {
             />
           </div>
         </div>
-        <EntryForm day={day} />
+        <ActivityBlocks day={day} onPick={pick} />
+        <EntryForm key={draft.id} day={day} draft={draft} />
         <DayEntries day={day} />
       </div>
     </PageContainer>

@@ -40,6 +40,7 @@ TIMING_TOKEN_ENCRYPTION_KEY="..."   # openssl rand -base64 32, für den Timing-S
 TIMING_SYNC_SCHEDULER="on"          # "off" schaltet den Hintergrund-Sync (Timing und Kalender) ab
 CALENDAR_FEED_HOSTS="timewarp.innoq.io"  # erlaubte Hosts für den Kalender-Feed, kommagetrennt
 REGISTRATION_ENABLED="false"        # "true" erlaubt neue Accounts über /register
+ANTHROPIC_API_KEY="..."             # optional: Button „KI-Vorschlag“ beim Nachtragen; sendet Fenstertitel und URLs des Zeitraums an Anthropic
 ```
 
 ## Verwendung

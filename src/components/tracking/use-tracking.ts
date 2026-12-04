@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
+import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
+import type { EntrySuggestion } from "@/services/entry-suggestion.service";
 import type {
   ProjectInfo,
   RunningTimerView,
@@ -49,6 +51,21 @@ export function useProjects() {
   return useQuery({
     queryKey: [...TRACKING_KEY, "projects"],
     queryFn: () => request<ProjectInfo[]>("/api/tracking/projects"),
+  });
+}
+
+export function useActivityBlocks(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "blocks", day],
+    queryFn: () =>
+      request<ActivityBlock[]>(`/api/tracking/activities/blocks?from=${day}`),
+  });
+}
+
+export function useSuggestEntry() {
+  return useMutation({
+    mutationFn: (range: { start: string; end: string }) =>
+      request<EntrySuggestion>("/api/tracking/suggest", json("POST", range)),
   });
 }
 
@@ -113,7 +130,9 @@ export function useWorkRoots() {
   return useQuery({
     queryKey: [...TRACKING_KEY, "settings"],
     queryFn: () =>
-      request<{ workProjectRoots: string[] }>("/api/tracking/settings"),
+      request<{ workProjectRoots: string[]; aiSuggestions: boolean }>(
+        "/api/tracking/settings",
+      ),
   });
 }
 

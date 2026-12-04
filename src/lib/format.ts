@@ -44,7 +44,8 @@ const monthFormatter = new Intl.DateTimeFormat("de-DE", {
   year: "numeric",
 });
 
-function clock(date: Date): string {
+/** Uhrzeit HH:MM in Berlin. */
+export function clock(date: Date): string {
   return timeFormatter.format(date);
 }
 

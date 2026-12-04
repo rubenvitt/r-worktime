@@ -4,8 +4,14 @@ import { z } from "zod";
 import { berlinWallClock } from "@/lib/absence-range";
 import { shiftDateKey } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import {
+  type ActivityBlock,
+  activityBlocks,
+  type HistoryEntry,
+  suggestFromHistory,
+} from "@/lib/tracking/activity-blocks";
 import { activityHours } from "@/lib/tracking/activity-hours";
-import { TrackingError } from "@/services/tracking.service";
+import { listEntries, TrackingError } from "@/services/tracking.service";
 
 const MAX_ACTIVITY_MS = 24 * 3_600_000;
 export const MAX_BATCH = 5000;
@@ -136,4 +142,71 @@ export async function hoursOfDay(userId: string, day: string) {
     select: { device: true, appName: true, startTime: true, endTime: true },
   });
   return activityHours(rows, start, end);
+}
+
+/** Einträge der letzten 30 Tage bis day, neueste zuerst, ohne Dubletten und Abwesenheiten. */
+export async function recentEntries(
+  userId: string,
+  day: string,
+): Promise<HistoryEntry[]> {
+  const entries = await listEntries(userId, shiftDateKey(day, -30), day);
+  const seen = new Set<string>();
+  const result: HistoryEntry[] = [];
+  for (const entry of entries.reverse()) {
+    if (entry.type !== null && entry.type !== "WORK") continue;
+    if (!entry.title && !entry.projectPath) continue;
+    const key = `${entry.title}|${entry.projectPath}|${entry.notes}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({
+      title: entry.title,
+      notes: entry.notes,
+      projectPath: entry.projectPath,
+    });
+  }
+  return result;
+}
+
+/** Aktivität (alle Geräte) zwischen start und end, auf das Intervall gekürzt. */
+export async function activitySpans(userId: string, start: Date, end: Date) {
+  const rows = await prisma.activity.findMany({
+    where: { userId, startTime: { lt: end }, endTime: { gt: start } },
+    select: {
+      startTime: true,
+      endTime: true,
+      appName: true,
+      title: true,
+      path: true,
+    },
+    orderBy: { startTime: "asc" },
+    take: MAX_LIST,
+  });
+  return rows.map((row) => ({
+    start: row.startTime < start ? start : row.startTime,
+    end: row.endTime > end ? end : row.endTime,
+    appName: row.appName,
+    title: row.title,
+    path: row.path,
+  }));
+}
+
+/** Aktivitätsblöcke eines Tages ohne Eintrag, jeweils mit Vorschlag aus dem Verlauf. */
+export async function activityBlocksOfDay(
+  userId: string,
+  day: string,
+): Promise<ActivityBlock[]> {
+  const { start, end } = dayRange(day, day);
+  const [spans, entries, history] = await Promise.all([
+    activitySpans(userId, start, end),
+    listEntries(userId, day, day),
+    recentEntries(userId, day),
+  ]);
+  const covered = entries.map((entry) => ({
+    start: new Date(entry.start),
+    end: new Date(entry.end),
+  }));
+  return activityBlocks(spans, covered).map((block) => ({
+    ...block,
+    suggestion: suggestFromHistory(block, history),
+  }));
 }
