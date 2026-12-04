@@ -225,6 +225,8 @@ function toRange(day: string, from: string, to: string) {
 
 interface EntryDraft {
   id: number;
+  /** Genaue Zeiten eines übernommenen Blocks, gelten bis Von oder Bis geändert werden */
+  exact?: { start: string; end: string };
   from: string;
   to: string;
   title: string;
@@ -283,6 +285,7 @@ function ActivityBlocks({
               className="h-11 sm:h-9"
               onClick={() =>
                 onPick({
+                  exact: { start: block.start, end: block.end },
                   from: clock(new Date(block.start)),
                   to: clock(new Date(block.end)),
                   title: block.suggestion?.title ?? "",
@@ -309,9 +312,12 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
   const [title, setTitle] = useState(draft.title);
   const [notes, setNotes] = useState(draft.notes);
   const [projectPath, setProjectPath] = useState(draft.projectPath);
+  const [exact, setExact] = useState(draft.exact);
+  // genaue Blockzeiten überstehen auch die Zeitumstellung, HH:MM allein nicht
+  const range = () => exact ?? toRange(day, from, to);
 
   const handleSuggest = () =>
-    suggest.mutate(toRange(day, from, to), {
+    suggest.mutate(range(), {
       onSuccess: (suggestion) => {
         setTitle(suggestion.title);
         setProjectPath(suggestion.projectPath);
@@ -324,7 +330,7 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
     event.preventDefault();
     create.mutate(
       {
-        ...toRange(day, from, to),
+        ...range(),
         title,
         notes,
         projectPath,
@@ -334,6 +340,7 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
           toast.success(
             `${entry.kind === "work" ? "Arbeitszeit" : "Private Zeit"} gespeichert`,
           );
+          setExact(undefined);
           setFrom(to);
           setTo("");
           setTitle("");
@@ -357,7 +364,10 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
                 type="time"
                 required
                 value={from}
-                onChange={(event) => setFrom(event.target.value)}
+                onChange={(event) => {
+                  setExact(undefined);
+                  setFrom(event.target.value);
+                }}
               />
             </div>
             <div className="space-y-2">
@@ -367,7 +377,10 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
                 type="time"
                 required
                 value={to}
-                onChange={(event) => setTo(event.target.value)}
+                onChange={(event) => {
+                  setExact(undefined);
+                  setTo(event.target.value);
+                }}
               />
             </div>
           </div>

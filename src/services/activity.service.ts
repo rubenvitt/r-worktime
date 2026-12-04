@@ -178,8 +178,8 @@ export async function activitySpans(userId: string, start: Date, end: Date) {
       title: true,
       path: true,
     },
+    // ohne Limit: Aufrufer begrenzen das Intervall auf höchstens einen Tag
     orderBy: { startTime: "asc" },
-    take: MAX_LIST,
   });
   return rows.map((row) => ({
     start: row.startTime < start ? start : row.startTime,
@@ -198,7 +198,8 @@ export async function activityBlocksOfDay(
   const { start, end } = dayRange(day, day);
   const [spans, entries, history] = await Promise.all([
     activitySpans(userId, start, end),
-    listEntries(userId, day, day),
+    // Vortag dazu: Einträge über Mitternacht gehören zu ihrem Starttag
+    listEntries(userId, shiftDateKey(day, -1), day),
     recentEntries(userId, day),
   ]);
   const covered = entries.map((entry) => ({

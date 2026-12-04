@@ -195,6 +195,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                        importScreenTime: screenTime.state == .on).save()
             if core == nil {
                 startCore()
+                refreshWindow()
             } else {
                 // Neustart statt Austausch: ein laufender Upload darf den neuen Token nicht an den alten Server schicken
                 relaunchApp()
@@ -213,6 +214,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePause() {
         core?.paused.toggle()
+        refreshWindow()  // auch wenn die Aktion aus dem Menü kam
     }
 
     @objc private func openAccessibility() {
