@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-// r-worktime-agent: zeichnet die Bildschirm-Aktivität des Macs (und die iPhone-Bildschirmzeit)
+// r-worktime-agent: zeichnet die Bildschirm-Aktivität des Macs (und die Bildschirmzeit anderer Geräte)
 // auf und schickt sie an r-worktime. Ohne Argumente Menüleisten-App, sonst Befehle siehe `usage`.
 
 let usage = """

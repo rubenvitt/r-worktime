@@ -50,16 +50,64 @@ func selfTest() throws {
     _ = clip.observe(Sample(bundleId: "a", appName: "A", title: String(repeating: "x", count: 5000), path: nil), at: at(0))
     let clipped = clip.finish(at: at(10))
     try check(clipped.first?.title?.count == 2000, "Titel auf 2000 Zeichen gekürzt")
-    try check(ScreenTime.devicePrefix(model: "iPad13,1") == "ipad" && ScreenTime.devicePrefix(model: nil) == "device",
-              "Geräteart aus dem Modell")
 
-    // iPhone-Zeilen: unplausible Längen fallen weg
-    let rows = [
-        ScreenTime.Row(deviceId: "D", model: "iPhone", bundleId: "com.example", start: at(0), end: at(60), created: at(61)),
-        ScreenTime.Row(deviceId: "D", model: nil, bundleId: "com.example", start: at(0), end: at(0), created: at(61)),
-    ]
-    let phone = ScreenTime.activities(from: rows)
-    try check(phone.count == 1 && phone[0].device == "iphone:D", "iPhone-Zeilen werden übernommen")
+    // Biome: synthetische SEGB-Datei (Aufbau wie echte App.InFocus-Dateien, Inhalte erfunden)
+    func inFocus(kind: UInt8 = 1, starting: Bool, at seconds: TimeInterval, bundle: String) -> [UInt8] {
+        let time = at(seconds).timeIntervalSinceReferenceDate.bitPattern
+        let timeBytes = (0..<8).map { UInt8(truncatingIfNeeded: time >> (8 * UInt64($0))) }
+        // Einzeln zusammensetzen: eine lange Kette aus + überfordert die Typprüfung des Compilers
+        var bytes: [UInt8] = [0x10, kind, 0x18, starting ? 1 : 0, 0x21]
+        bytes += timeBytes
+        bytes += [0x32, UInt8(bundle.utf8.count)]
+        bytes += Array(bundle.utf8)
+        bytes += [0x4A, 3] + Array("1.0".utf8) // unbekanntes Feld wird übersprungen
+        return bytes
+    }
+    func segb(_ records: [(state: Int32, payload: [UInt8])], reserved: Int = 0) -> Data {
+        func le32(_ v: Int32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: v >> (8 * Int32($0))) } }
+        var body: [UInt8] = []
+        var table: [[UInt8]] = []
+        for record in records {
+            while body.count % 4 != 0 { body.append(0) }
+            body += [0, 0, 0, 0, 1, 0, 0, 0] + record.payload
+            table.append(le32(Int32(body.count)) + le32(record.state) + [UInt8](repeating: 0, count: 8))
+        }
+        // Reservierte Einträge: Status 4, Ende 0, wie am Ende voller Dateien
+        table += Array(repeating: le32(0) + le32(4) + [UInt8](repeating: 0, count: 8), count: reserved)
+        let header = Array("SEGB".utf8) + le32(Int32(table.count)) + [UInt8](repeating: 0, count: 24)
+        return Data(header + body + [UInt8](repeating: 0, count: 64) + table.reversed().flatMap { $0 })
+    }
+    let file = segb([
+        (1, inFocus(starting: true, at: 0, bundle: "com.example.mail")),
+        (1, inFocus(starting: false, at: 90, bundle: "com.example.mail")),
+        (1, inFocus(starting: true, at: 90, bundle: "com.example.chat")),
+        (3, inFocus(starting: false, at: 95, bundle: "com.example.chat")), // gelöscht
+        (1, inFocus(kind: 3, starting: true, at: 100, bundle: "com.apple.control-center")),
+        (1, inFocus(starting: true, at: 100, bundle: "com.apple.SleepLockScreen")),
+        (1, inFocus(starting: false, at: 120, bundle: "com.example.chat")),
+        (1, inFocus(starting: true, at: 130, bundle: "com.example.mail")), // Ende noch nicht synchronisiert
+    ], reserved: 1)
+    let events = try ScreenTime.events(segb: file)
+    try check(events.count == 5 && events[0] == ScreenTime.Event(bundleId: "com.example.mail", starting: true, time: at(0)),
+              "SEGB-Einträge gelesen, gelöschte und Systemoberflächen übersprungen: \(events)")
+    let (phone, resume) = ScreenTime.activities(device: "ios:D", events: events, after: at(0))
+    try check(phone.map(\.bundleId) == ["com.example.mail", "com.example.chat"] && phone[1].end == at(120),
+              "Start und Ende gepaart, offener Start wartet: \(phone)")
+    try check(resume == at(130), "weiter ab dem offenen Start")
+    try check(ScreenTime.activities(device: "ios:D", events: events, after: at(60)).activities.count == 1,
+              "schon übernommene Abschnitte werden nicht wiederholt")
+    // Überlappung (Split View): A beginnt vor B und endet nach B; A darf beim zweiten Import nicht fehlen
+    let early = [ScreenTime.Event(bundleId: "a", starting: true, time: at(0)),
+                 ScreenTime.Event(bundleId: "b", starting: true, time: at(10)),
+                 ScreenTime.Event(bundleId: "b", starting: false, time: at(20))]
+    let first = ScreenTime.activities(device: "ios:D", events: early, after: at(0))
+    let later = early + [ScreenTime.Event(bundleId: "a", starting: false, time: at(30))]
+    let second = ScreenTime.activities(device: "ios:D", events: later, after: first.resumeFrom)
+    try check(first.activities.map(\.bundleId) == ["b"] && Set(second.activities.map(\.bundleId)) == ["a", "b"],
+              "überlappende App kommt beim nächsten Import (b doppelt, der Server verwirft es)")
+    // Kaputte Protobuf-Länge (riesiger Varint) darf nicht abstürzen
+    try check(ScreenTime.parseInFocus([0x32] + [UInt8](repeating: 0xFF, count: 9) + [0x01]) == nil, "kaputte Länge abgefangen")
+    try check((try? ScreenTime.events(segb: Data("SEGX".utf8))) == nil, "fremde Datei wird abgelehnt")
 
     // Datumsformat passt zur API (ISO 8601)
     let json = String(data: try isoEncoder.encode(switched[0]), encoding: .utf8) ?? ""
