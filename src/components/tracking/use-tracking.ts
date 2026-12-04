@@ -79,9 +79,11 @@ export function useStartTimer() {
 }
 
 export function useStopTimer() {
-  return useTrackingMutation(() =>
+  return useTrackingMutation((options?: { discard?: boolean }) =>
     request<{ entry: TrackedEntry | null }>(
-      "/api/tracking/timer",
+      options?.discard
+        ? "/api/tracking/timer?discard=1"
+        : "/api/tracking/timer",
       json("DELETE"),
     ),
   );

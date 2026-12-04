@@ -15,6 +15,7 @@ import {
   stopTimer,
   summarize,
   timerInputSchema,
+  timerStopSchema,
   updateEntry,
 } from "@/services/tracking.service";
 
@@ -78,9 +79,10 @@ const TOOLS: Tool[] = [
   {
     name: "timer_stop",
     description:
-      "Stoppt den laufenden Timer und speichert ihn als Eintrag (unter einer Minute wird nichts gespeichert).",
-    schema: noArgs,
-    run: (userId) => stopTimer(userId),
+      "Stoppt den laufenden Timer und speichert ihn als Eintrag (unter einer Minute wird nichts gespeichert). Optional end (ISO mit Offset) für ein abweichendes Ende, z. B. bei einem vergessenen Timer, oder discard: true zum Verwerfen ohne Eintrag.",
+    schema: timerStopSchema,
+    run: (userId, options: z.infer<typeof timerStopSchema>) =>
+      stopTimer(userId, options),
   },
   {
     name: "timer_status",

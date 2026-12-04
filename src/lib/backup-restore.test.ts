@@ -93,6 +93,7 @@ describe("settingsFromBackup", () => {
       weeklyWorkHours: 38.5,
       workDays: [1, 2, 3, 4],
       annualVacationDays: 30,
+      workProjectRoots: ["Work"],
     });
   });
 
@@ -102,11 +103,13 @@ describe("settingsFromBackup", () => {
         weeklyWorkHours: "40",
         workDays: [1, 2, 3, 4, 5],
         annualVacationDays: "27.5",
+        workProjectRoots: ["Job", "Job"],
       }),
     ).toEqual({
       weeklyWorkHours: 40,
       workDays: [1, 2, 3, 4, 5],
       annualVacationDays: 27.5,
+      workProjectRoots: ["Job"],
     });
   });
 
@@ -116,16 +119,19 @@ describe("settingsFromBackup", () => {
         weeklyWorkHours: "abc",
         workDays: [],
         annualVacationDays: 99,
+        workProjectRoots: [""],
       }),
     ).toEqual({
       weeklyWorkHours: 40,
       workDays: [1, 2, 3, 4, 5],
       annualVacationDays: 30,
+      workProjectRoots: ["Work"],
     });
     expect(settingsFromBackup(null)).toEqual({
       weeklyWorkHours: 40,
       workDays: [1, 2, 3, 4, 5],
       annualVacationDays: 30,
+      workProjectRoots: ["Work"],
     });
   });
 });

@@ -2,7 +2,7 @@
 // Arbeit (Pfad unter einer Arbeits-Wurzel) landet in time_entries und zählt für Überstunden,
 // alles andere in personal_entries.
 
-import { EntrySource, type EntryType, type Prisma } from "@prisma/client";
+import { EntrySource, type EntryType, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { berlinDateKey, berlinDayStart, dateKeyFromDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
@@ -110,6 +110,7 @@ interface EntryRow {
   source: EntrySource;
   type?: EntryType;
   billingStatus?: string | null;
+  description?: string | null;
 }
 
 function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
@@ -121,7 +122,8 @@ function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
     start: row.startTime.toISOString(),
     end: row.endTime.toISOString(),
     minutes: Math.round(Number(row.duration) * 60),
-    title: row.title,
+    // Der Bearbeiten-Dialog leert title/notes und hält den Text nur in description
+    title: row.title ?? (row.notes ? null : (row.description ?? null)),
     notes: row.notes,
     projectPath: row.projectPath,
     billingStatus: row.billingStatus ?? null,
@@ -161,6 +163,8 @@ async function insertEntry(
   userId: string,
   input: EntryInput,
   classification: Classification,
+  /** Gespeicherte Dauer übernehmen statt aus Beginn und Ende zu rechnen */
+  keepDuration?: Prisma.Decimal,
 ): Promise<TrackedEntry> {
   const { start, end } = validTimes(input);
   const base = {
@@ -168,7 +172,7 @@ async function insertEntry(
     date: berlinDayStart(berlinDateKey(start)),
     startTime: start,
     endTime: end,
-    duration: hoursBetween(start, end),
+    duration: keepDuration ?? hoursBetween(start, end),
     title: input.title ?? null,
     notes: input.notes ?? null,
     projectPath: input.projectPath ?? null,
@@ -179,17 +183,7 @@ async function insertEntry(
     return toTracked(await db.personalEntry.create({ data: base }), "personal");
   }
 
-  // Wie POST /api/time-entries: kein zweiter Arbeitseintrag mit gleichem Beginn
-  const duplicate = await db.timeEntry.findFirst({
-    where: { userId, date: base.date, startTime: start },
-    select: { id: true },
-  });
-  if (duplicate) {
-    throw new TrackingError(
-      "Es gibt schon einen Arbeitseintrag mit diesem Beginn",
-      409,
-    );
-  }
+  await assertNoDuplicateStart(db, userId, start);
   const row = await db.timeEntry.create({
     data: {
       ...base,
@@ -199,6 +193,30 @@ async function insertEntry(
     },
   });
   return toTracked(row, "work");
+}
+
+/** Wie POST /api/time-entries: kein zweiter Arbeitseintrag mit gleichem Beginn. */
+async function assertNoDuplicateStart(
+  db: Db,
+  userId: string,
+  start: Date,
+  exceptId?: string,
+) {
+  const duplicate = await db.timeEntry.findFirst({
+    where: {
+      userId,
+      date: berlinDayStart(berlinDateKey(start)),
+      startTime: start,
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (duplicate) {
+    throw new TrackingError(
+      "Es gibt schon einen Arbeitseintrag mit diesem Beginn",
+      409,
+    );
+  }
 }
 
 /** Nach Änderungen an Arbeitseinträgen: Saldo-Cache leeren, Krankheit nach Timing. */
@@ -255,12 +273,17 @@ async function findOwnEntry(userId: string, id: string) {
         409,
       );
     }
-    return toTracked(work, "work");
+    return { entry: toTracked(work, "work"), duration: work.duration };
   }
   const personal = await prisma.personalEntry.findFirst({
     where: { id, userId },
   });
-  if (personal) return toTracked(personal, "personal");
+  if (personal) {
+    return {
+      entry: toTracked(personal, "personal"),
+      duration: personal.duration,
+    };
+  }
   throw new TrackingError("Eintrag nicht gefunden", 404);
 }
 
@@ -269,7 +292,7 @@ export async function updateEntry(
   id: string,
   patch: EntryPatch,
 ): Promise<TrackedEntry> {
-  const current = await findOwnEntry(userId, id);
+  const { entry: current, duration } = await findOwnEntry(userId, id);
   const merged: EntryInput = {
     start: patch.start ?? current.start,
     end: patch.end ?? current.end,
@@ -282,20 +305,65 @@ export async function updateEntry(
         ? (current.billingStatus as EntryInput["billingStatus"])
         : patch.billingStatus,
   };
-  const classification = classifyProjectPath(
-    merged.projectPath,
-    await getWorkRoots(userId),
-  );
+  // Neu zugeordnet wird nur, wenn sich das Projekt ändert; so bleibt ein
+  // projektloser Arbeitseintrag Arbeit, wenn nur die Notiz korrigiert wird
+  const classification: Classification =
+    patch.projectPath !== undefined
+      ? classifyProjectPath(merged.projectPath, await getWorkRoots(userId))
+      : current.kind === "work" && current.type
+        ? { kind: "work", type: current.type }
+        : { kind: "personal" };
+  // Unveränderte Zeiten behalten die gespeicherte Dauer (z. B. nach Pausenabzug)
+  const timesChanged = patch.start !== undefined || patch.end !== undefined;
+  const times = timesChanged ? validTimes(merged) : null;
 
-  // Löschen und neu anlegen hält die Regeln an einer Stelle; wechselt die Art
-  // (Arbeit ↔ privat), geht es ohnehin nur so. Die ID ändert sich dabei.
   const updated = await prisma.$transaction(async (tx) => {
-    if (current.kind === "work") {
-      await tx.timeEntry.delete({ where: { id } });
-    } else {
-      await tx.personalEntry.delete({ where: { id } });
+    if (classification.kind !== current.kind) {
+      // Art wechselt (Arbeit ↔ privat): neu anlegen, die ID ändert sich
+      if (current.kind === "work") {
+        await tx.timeEntry.delete({ where: { id } });
+      } else {
+        await tx.personalEntry.delete({ where: { id } });
+      }
+      return insertEntry(
+        tx,
+        userId,
+        merged,
+        classification,
+        times ? undefined : duration,
+      );
     }
-    return insertEntry(tx, userId, merged, classification);
+
+    const data = {
+      ...(times && {
+        date: berlinDayStart(berlinDateKey(times.start)),
+        startTime: times.start,
+        endTime: times.end,
+        duration: hoursBetween(times.start, times.end),
+      }),
+      title: merged.title ?? null,
+      notes: merged.notes ?? null,
+      projectPath: merged.projectPath ?? null,
+    };
+    if (classification.kind === "personal") {
+      return toTracked(
+        await tx.personalEntry.update({ where: { id }, data }),
+        "personal",
+      );
+    }
+    if (times) await assertNoDuplicateStart(tx, userId, times.start, id);
+    const row = await tx.timeEntry.update({
+      where: { id },
+      data: {
+        ...data,
+        type: classification.type,
+        billingStatus: merged.billingStatus ?? null,
+        ...((patch.title !== undefined || patch.notes !== undefined) && {
+          description: joinDescription(merged.title, merged.notes),
+        }),
+      },
+    });
+    return toTracked(row, "work");
   });
 
   if (current.kind === "work" || updated.kind === "work") {
@@ -305,7 +373,7 @@ export async function updateEntry(
 }
 
 export async function deleteEntry(userId: string, id: string): Promise<void> {
-  const current = await findOwnEntry(userId, id);
+  const { entry: current } = await findOwnEntry(userId, id);
   if (current.kind === "work") {
     await prisma.timeEntry.delete({ where: { id } });
     await afterWorkChange(userId, [current.type]);
@@ -343,29 +411,54 @@ export async function getTimer(
   return timer ? toTimerView(timer, now) : null;
 }
 
+export const timerStopSchema = z.object({
+  /** Abweichendes Ende, z. B. für einen vergessenen Timer */
+  end: timestamp.optional(),
+  /** Timer verwerfen, ohne einen Eintrag anzulegen */
+  discard: z.boolean().optional(),
+});
+
 /**
  * Stoppt den laufenden Timer und legt daraus einen Eintrag an. Unter einer Minute
- * wird nichts angelegt. Schlägt das Anlegen fehl, läuft der Timer weiter.
+ * oder mit discard wird nichts angelegt. Schlägt das Anlegen fehl (etwa über
+ * 24 Stunden), läuft der Timer weiter: dann mit end oder discard erneut stoppen.
  */
 export async function stopTimer(
   userId: string,
-  end = new Date(),
+  options: z.infer<typeof timerStopSchema> = {},
+  now = new Date(),
 ): Promise<{ stopped: boolean; entry: TrackedEntry | null }> {
-  const timer = await prisma.runningTimer.findUnique({ where: { userId } });
-  if (!timer) return { stopped: false, entry: null };
+  const roots = await getWorkRoots(userId);
+  const result = await prisma.$transaction(async (tx) => {
+    const timer = await tx.runningTimer.findUnique({ where: { userId } });
+    if (!timer) return null;
+    // Das Löschen sperrt die Zeile: Ein paralleler Stopp wartet und findet
+    // danach nichts mehr, so entsteht kein doppelter Eintrag
+    const { count } = await tx.runningTimer.deleteMany({
+      where: { userId, startTime: timer.startTime },
+    });
+    if (count === 0) return null;
 
-  let entry: TrackedEntry | null = null;
-  if (end.getTime() - timer.startTime.getTime() >= 60_000) {
-    entry = await createEntry(userId, {
+    const end = options.end ? new Date(options.end) : now;
+    if (options.discard || end.getTime() - timer.startTime.getTime() < 60_000) {
+      return { entry: null };
+    }
+    const input: EntryInput = {
       start: timer.startTime.toISOString(),
       end: end.toISOString(),
       title: timer.title,
       notes: timer.notes,
       projectPath: timer.projectPath,
-    });
+    };
+    const classification = classifyProjectPath(input.projectPath, roots);
+    return { entry: await insertEntry(tx, userId, input, classification) };
+  });
+
+  if (!result) return { stopped: false, entry: null };
+  if (result.entry?.kind === "work") {
+    await afterWorkChange(userId, [result.entry.type]);
   }
-  await prisma.runningTimer.delete({ where: { userId } });
-  return { stopped: true, entry };
+  return { stopped: true, entry: result.entry };
 }
 
 /** Startet einen Timer; ein laufender wird vorher gestoppt (wie in Timing). */
@@ -374,17 +467,28 @@ export async function startTimer(
   input: TimerInput,
   now = new Date(),
 ): Promise<{ timer: RunningTimerView; stoppedEntry: TrackedEntry | null }> {
-  const { entry } = await stopTimer(userId, now);
-  const timer = await prisma.runningTimer.create({
-    data: {
-      userId,
-      startTime: now,
-      title: input.title ?? null,
-      notes: input.notes ?? null,
-      projectPath: input.projectPath ?? null,
-    },
-  });
-  return { timer: toTimerView(timer, now), stoppedEntry: entry };
+  const { entry } = await stopTimer(userId, {}, now);
+  try {
+    const timer = await prisma.runningTimer.create({
+      data: {
+        userId,
+        startTime: now,
+        title: input.title ?? null,
+        notes: input.notes ?? null,
+        projectPath: input.projectPath ?? null,
+      },
+    });
+    return { timer: toTimerView(timer, now), stoppedEntry: entry };
+  } catch (error) {
+    // Paralleler Start hat gewonnen
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new TrackingError("Es läuft schon ein Timer", 409);
+    }
+    throw error;
+  }
 }
 
 export interface ProjectInfo {

@@ -71,12 +71,14 @@ export interface RestoredSettings {
   weeklyWorkHours: number;
   workDays: number[];
   annualVacationDays: number;
+  workProjectRoots: string[];
 }
 
 const DEFAULT_RESTORED_SETTINGS: RestoredSettings = {
   weeklyWorkHours: 40,
   workDays: [1, 2, 3, 4, 5],
   annualVacationDays: 30,
+  workProjectRoots: ["Work"],
 };
 
 function toFiniteNumber(value: unknown): number | null {
@@ -106,6 +108,15 @@ export function settingsFromBackup(raw: unknown): RestoredSettings {
     )
       ? [...new Set(source.workDays as number[])]
       : DEFAULT_RESTORED_SETTINGS.workDays;
+  // Ältere Backups kennen keine Arbeits-Wurzeln → Standard
+  const workProjectRoots =
+    Array.isArray(source.workProjectRoots) &&
+    source.workProjectRoots.length > 0 &&
+    source.workProjectRoots.every(
+      (root) => typeof root === "string" && root.trim() !== "",
+    )
+      ? [...new Set(source.workProjectRoots as string[])]
+      : DEFAULT_RESTORED_SETTINGS.workProjectRoots;
 
   return {
     weeklyWorkHours:
@@ -119,6 +130,7 @@ export function settingsFromBackup(raw: unknown): RestoredSettings {
       annualVacationDays <= 60
         ? annualVacationDays
         : DEFAULT_RESTORED_SETTINGS.annualVacationDays,
+    workProjectRoots,
   };
 }
 

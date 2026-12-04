@@ -112,6 +112,20 @@ function TimerPanel() {
       onError: (error) => toast.error(error.message),
     });
 
+  // Ausweg für einen vergessenen Timer, der sich nicht mehr speichern lässt
+  const handleDiscard = () => {
+    if (!window.confirm("Timer verwerfen? Die Zeit wird nicht gespeichert.")) {
+      return;
+    }
+    stop.mutate(
+      { discard: true },
+      {
+        onSuccess: () => toast.success("Timer verworfen"),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
+
   return (
     <Panel aria-labelledby="timer-title">
       <PanelHeader
@@ -126,8 +140,8 @@ function TimerPanel() {
       />
       <PanelBody className="space-y-4">
         {isLoading ? null : timer ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0 sm:flex-1">
               <p className="truncate text-sm font-medium">
                 {timer.title || "Ohne Titel"}
               </p>
@@ -147,6 +161,16 @@ function TimerPanel() {
                 <Square aria-hidden="true" />
               )}
               Stoppen
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 sm:h-9"
+              onClick={handleDiscard}
+              disabled={stop.isPending}
+            >
+              <Trash2 aria-hidden="true" />
+              Verwerfen
             </Button>
           </div>
         ) : (
