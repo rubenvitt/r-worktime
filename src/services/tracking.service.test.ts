@@ -124,4 +124,22 @@ describe("tracking.service", () => {
       status: 409,
     });
   });
+
+  it("lässt nach Timing geschickte und Abwesenheits-Einträge in Ruhe", async () => {
+    for (const linked of [
+      { externalId: "/time-entries/1" },
+      { absenceId: "a1" },
+    ]) {
+      mocks.prisma.timeEntry.findFirst.mockResolvedValueOnce({
+        id: "w8",
+        source: "MANUAL",
+        externalId: null,
+        absenceId: null,
+        ...linked,
+      } as never);
+      await expect(deleteEntry("u1", "w8")).rejects.toMatchObject({
+        status: 409,
+      });
+    }
+  });
 });

@@ -243,7 +243,13 @@ async function findOwnEntry(userId: string, id: string) {
   const work = await prisma.timeEntry.findFirst({ where: { id, userId } });
   if (work) {
     // Sync, Feiertage, Auffüllen und Saldo verwalten ihre Einträge selbst
-    if (work.source !== EntrySource.MANUAL) {
+    // ebenso Krank-Einträge, die schon nach Timing gingen (externalId), und
+    // Einträge aus dem Abwesenheits-Dialog (absenceId)
+    if (
+      work.source !== EntrySource.MANUAL ||
+      work.externalId !== null ||
+      work.absenceId !== null
+    ) {
       throw new TrackingError(
         "Dieser Eintrag kommt aus einem Import oder Abgleich und lässt sich hier nicht ändern",
         409,
