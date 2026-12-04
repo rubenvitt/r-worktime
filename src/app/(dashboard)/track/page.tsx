@@ -1,7 +1,15 @@
 "use client";
 
-import { Loader2, Play, Plus, Sparkles, Square, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import {
+  ChevronRight,
+  Loader2,
+  Play,
+  Plus,
+  Sparkles,
+  Square,
+  Trash2,
+} from "lucide-react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { ErrorState } from "@/components/app/error-state";
@@ -224,8 +232,7 @@ function toRange(day: string, from: string, to: string) {
 }
 
 interface EntryDraft {
-  id: number;
-  /** Genaue Zeiten eines übernommenen Blocks, gelten bis Von oder Bis geändert werden */
+  /** Genaue Zeiten eines Blocks, gelten bis Von oder Bis geändert werden */
   exact?: { start: string; end: string };
   from: string;
   to: string;
@@ -235,7 +242,6 @@ interface EntryDraft {
 }
 
 const EMPTY_DRAFT: EntryDraft = {
-  id: 0,
   from: "",
   to: "",
   title: "",
@@ -243,67 +249,22 @@ const EMPTY_DRAFT: EntryDraft = {
   projectPath: "",
 };
 
-function ActivityBlocks({
+/**
+ * Felder für einen neuen Eintrag. Mit onSaved (Aktivitätsblock) endet es nach dem
+ * Speichern, ohne (Nachtragen) bleibt es offen für den nächsten Eintrag.
+ */
+function EntryFields({
   day,
-  onPick,
+  draft,
+  onSaved,
+  onCancel,
 }: {
   day: string;
-  onPick: (draft: Omit<EntryDraft, "id">) => void;
+  draft: EntryDraft;
+  onSaved?: () => void;
+  onCancel?: () => void;
 }) {
-  const { data: blocks } = useActivityBlocks(day);
-  if (!blocks?.length) return null;
-
-  return (
-    <Panel aria-labelledby="activity-blocks-title">
-      <PanelHeader
-        title={<span id="activity-blocks-title">Aktivität ohne Eintrag</span>}
-        meta={`${formatDuration(blocks.reduce((sum, block) => sum + block.minutes, 0))} h`}
-      />
-      <ul className="divide-y">
-        {blocks.map((block) => (
-          <li key={block.start} className="flex items-center gap-3 px-4 py-3">
-            <div className="w-24 shrink-0 text-[13px] tabular-nums text-muted-foreground">
-              {formatTimeRange(block.start, block.end)}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm">
-                {[...block.apps, ...block.labels].join(" · ")}
-              </p>
-              {block.suggestion ? (
-                <p className="truncate text-[13px] text-muted-foreground">
-                  Vorschlag: {block.suggestion.title || "Ohne Titel"} ·{" "}
-                  {block.suggestion.projectPath || "Ohne Projekt"}
-                </p>
-              ) : null}
-            </div>
-            <div className="text-sm tabular-nums">
-              {formatDuration(block.minutes)}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 sm:h-9"
-              onClick={() =>
-                onPick({
-                  exact: { start: block.start, end: block.end },
-                  from: clock(new Date(block.start)),
-                  to: clock(new Date(block.end)),
-                  title: block.suggestion?.title ?? "",
-                  notes: block.suggestion?.notes ?? "",
-                  projectPath: block.suggestion?.projectPath ?? "",
-                })
-              }
-            >
-              Übernehmen
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  );
-}
-
-function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
+  const id = useId();
   const create = useCreateEntry();
   const suggest = useSuggestEntry();
   const { data: settings } = useWorkRoots();
@@ -329,17 +290,13 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     create.mutate(
-      {
-        ...range(),
-        title,
-        notes,
-        projectPath,
-      },
+      { ...range(), title, notes, projectPath },
       {
         onSuccess: (entry) => {
           toast.success(
             `${entry.kind === "work" ? "Arbeitszeit" : "Private Zeit"} gespeichert`,
           );
+          if (onSaved) return onSaved();
           setExact(undefined);
           setFrom(to);
           setTo("");
@@ -352,90 +309,175 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
   };
 
   return (
+    <form className="space-y-4" onSubmit={handleSubmit}>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-from`}>Von</Label>
+          <Input
+            id={`${id}-from`}
+            type="time"
+            required
+            value={from}
+            onChange={(event) => {
+              setExact(undefined);
+              setFrom(event.target.value);
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-to`}>Bis</Label>
+          <Input
+            id={`${id}-to`}
+            type="time"
+            required
+            value={to}
+            onChange={(event) => {
+              setExact(undefined);
+              setTo(event.target.value);
+            }}
+          />
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-title`}>Titel</Label>
+        <Input
+          id={`${id}-title`}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+      </div>
+      <ProjectField
+        id={`${id}-project`}
+        value={projectPath}
+        onChange={setProjectPath}
+      />
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-notes`}>Notiz</Label>
+        <Input
+          id={`${id}-notes`}
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+        />
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          type="submit"
+          className="h-11 sm:h-9"
+          disabled={create.isPending}
+        >
+          {create.isPending ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Plus aria-hidden="true" />
+          )}
+          Eintrag speichern
+        </Button>
+        {settings?.aiSuggestions ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 sm:h-9"
+            onClick={handleSuggest}
+            disabled={!from || !to || suggest.isPending}
+          >
+            {suggest.isPending ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles aria-hidden="true" />
+            )}
+            KI-Vorschlag
+          </Button>
+        ) : null}
+        {onCancel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 sm:h-9"
+            onClick={onCancel}
+          >
+            Schließen
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function ActivityBlocks({ day }: { day: string }) {
+  const { data: blocks } = useActivityBlocks(day);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!blocks?.length) return null;
+
+  return (
+    <Panel aria-labelledby="activity-blocks-title">
+      <PanelHeader
+        title={<span id="activity-blocks-title">Aktivität ohne Eintrag</span>}
+        meta={`${formatDuration(blocks.reduce((sum, block) => sum + block.minutes, 0))} h`}
+      />
+      <ul className="divide-y">
+        {blocks.map((block) => {
+          const isOpen = open === block.start;
+          return (
+            <li key={block.start}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50"
+                aria-expanded={isOpen}
+                onClick={() => setOpen(isOpen ? null : block.start)}
+              >
+                <ChevronRight
+                  className={`size-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-90" : ""}`}
+                  aria-hidden="true"
+                />
+                <div className="w-24 shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                  {formatTimeRange(block.start, block.end)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">
+                    {[...block.apps, ...block.labels].join(" · ")}
+                  </p>
+                  {block.suggestion ? (
+                    <p className="truncate text-[13px] text-muted-foreground">
+                      Vorschlag: {block.suggestion.title || "Ohne Titel"} ·{" "}
+                      {block.suggestion.projectPath || "Ohne Projekt"}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="text-sm tabular-nums">
+                  {formatDuration(block.minutes)}
+                </div>
+              </button>
+              {isOpen ? (
+                <div className="px-4 pb-4">
+                  <EntryFields
+                    day={day}
+                    draft={{
+                      exact: { start: block.start, end: block.end },
+                      from: clock(new Date(block.start)),
+                      to: clock(new Date(block.end)),
+                      title: block.suggestion?.title ?? "",
+                      notes: block.suggestion?.notes ?? "",
+                      projectPath: block.suggestion?.projectPath ?? "",
+                    }}
+                    onSaved={() => setOpen(null)}
+                    onCancel={() => setOpen(null)}
+                  />
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+function EntryForm({ day }: { day: string }) {
+  return (
     <Panel aria-labelledby="entry-form-title">
       <PanelHeader title={<span id="entry-form-title">Nachtragen</span>} />
       <PanelBody>
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="entry-from">Von</Label>
-              <Input
-                id="entry-from"
-                type="time"
-                required
-                value={from}
-                onChange={(event) => {
-                  setExact(undefined);
-                  setFrom(event.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="entry-to">Bis</Label>
-              <Input
-                id="entry-to"
-                type="time"
-                required
-                value={to}
-                onChange={(event) => {
-                  setExact(undefined);
-                  setTo(event.target.value);
-                }}
-              />
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="entry-title">Titel</Label>
-            <Input
-              id="entry-title"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </div>
-          <ProjectField
-            id="entry-project"
-            value={projectPath}
-            onChange={setProjectPath}
-          />
-          <div className="space-y-2">
-            <Label htmlFor="entry-notes">Notiz</Label>
-            <Input
-              id="entry-notes"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="submit"
-              className="h-11 sm:h-9"
-              disabled={create.isPending}
-            >
-              {create.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus aria-hidden="true" />
-              )}
-              Eintrag speichern
-            </Button>
-            {settings?.aiSuggestions ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 sm:h-9"
-                onClick={handleSuggest}
-                disabled={!from || !to || suggest.isPending}
-              >
-                {suggest.isPending ? (
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles aria-hidden="true" />
-                )}
-                KI-Vorschlag
-              </Button>
-            ) : null}
-          </div>
-        </form>
+        <EntryFields day={day} draft={EMPTY_DRAFT} />
       </PanelBody>
     </Panel>
   );
@@ -510,15 +552,6 @@ function DayEntries({ day }: { day: string }) {
 
 export default function TrackPage() {
   const [day, setDay] = useState(() => berlinTodayKey());
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-
-  const pick = (values: Omit<EntryDraft, "id">) => {
-    // neue id baut das Formular mit den übernommenen Werten neu auf
-    setDraft((current) => ({ ...values, id: current.id + 1 }));
-    document
-      .getElementById("entry-form-title")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
   return (
     <PageContainer width="form">
@@ -542,8 +575,8 @@ export default function TrackPage() {
             />
           </div>
         </div>
-        <ActivityBlocks day={day} onPick={pick} />
-        <EntryForm key={draft.id} day={day} draft={draft} />
+        <ActivityBlocks day={day} />
+        <EntryForm day={day} />
         <DayEntries day={day} />
       </div>
     </PageContainer>
