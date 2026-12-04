@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { berlinWallClock } from "@/lib/absence-range";
-import { berlinTodayKey } from "@/lib/dates";
+import { berlinTodayKey, shiftDateKey } from "@/lib/dates";
 import { clock, formatDuration, formatTimeRange } from "@/lib/format";
 
 const PROJECT_LIST_ID = "tracking-projects";
@@ -215,6 +215,14 @@ function toInstant(day: string, time: string): string {
   return berlinWallClock(day, hour, minute).toISOString();
 }
 
+/** Von–Bis an einem Tag; ein Ende vor dem Beginn liegt am Folgetag (z. B. 23:00–00:30). */
+function toRange(day: string, from: string, to: string) {
+  return {
+    start: toInstant(day, from),
+    end: toInstant(to < from ? shiftDateKey(day, 1) : day, to),
+  };
+}
+
 interface EntryDraft {
   id: number;
   from: string;
@@ -303,24 +311,20 @@ function EntryForm({ day, draft }: { day: string; draft: EntryDraft }) {
   const [projectPath, setProjectPath] = useState(draft.projectPath);
 
   const handleSuggest = () =>
-    suggest.mutate(
-      { start: toInstant(day, from), end: toInstant(day, to) },
-      {
-        onSuccess: (suggestion) => {
-          setTitle(suggestion.title);
-          setProjectPath(suggestion.projectPath);
-          setNotes(suggestion.notes);
-        },
-        onError: (error) => toast.error(error.message),
+    suggest.mutate(toRange(day, from, to), {
+      onSuccess: (suggestion) => {
+        setTitle(suggestion.title);
+        setProjectPath(suggestion.projectPath);
+        setNotes(suggestion.notes);
       },
-    );
+      onError: (error) => toast.error(error.message),
+    });
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     create.mutate(
       {
-        start: toInstant(day, from),
-        end: toInstant(day, to),
+        ...toRange(day, from, to),
         title,
         notes,
         projectPath,
