@@ -165,14 +165,11 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         titles.state = current?.sendTitles ?? true ? .on : .off
         let screenTime = NSButton(checkboxWithTitle: "Bildschirmzeit anderer Geräte übernehmen", target: nil, action: nil)
         screenTime.state = current?.importScreenTime ?? true ? .on : .off
-        let journal = NSTextField(string: current?.journalDir ?? "")
-        journal.placeholderString = "~/notes/_System/journal"
-        let stack = NSStackView(views: [label("Server"), server, label("API-Token (Einstellungen → Erfassung & API)"), token,
-                                        titles, screenTime, label("Ordner des Claude-Session-Journals (optional)"), journal])
+        let stack = NSStackView(views: [label("Server"), server, label("API-Token (Einstellungen → Erfassung & API)"), token, titles, screenTime])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 360, height: 220)
-        [server, token, journal].forEach { $0.widthAnchor.constraint(equalToConstant: 360).isActive = true }
+        stack.frame = NSRect(x: 0, y: 0, width: 360, height: 170)
+        [server, token].forEach { $0.widthAnchor.constraint(equalToConstant: 360).isActive = true }
 
         let alert = NSAlert()
         alert.messageText = "r-worktime einrichten"
@@ -194,10 +191,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try TokenStore.save(newToken)
             }
             guard TokenStore.load() != nil else { throw AgentError("Token fehlt") }
-            let journalDir = journal.stringValue.trimmingCharacters(in: .whitespaces)
             try Config(server: address, sendTitles: titles.state == .on,
-                       importScreenTime: screenTime.state == .on,
-                       journalDir: journalDir.isEmpty ? nil : journalDir).save()
+                       importScreenTime: screenTime.state == .on).save()
             if core == nil {
                 startCore()
                 refreshWindow()

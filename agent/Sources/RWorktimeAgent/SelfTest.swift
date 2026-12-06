@@ -128,21 +128,4 @@ func selfTest() throws {
     // Unsignierte App wird abgelehnt
     try check((try? Updater.verifySignature(of: URL(fileURLWithPath: "/System/Applications/Calculator.app"))) == nil,
               "fremd signierte App wird abgelehnt")
-
-    // Journal: nur Tagesdateien, nur geänderte
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rwt-journal-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: dir.appendingPathComponent("privat"), withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let day = dir.appendingPathComponent("privat/2026-01-05.md")
-    try "---\ndate: 2026-01-05\nsphere: privat\n---\n".write(to: day, atomically: true, encoding: .utf8)
-    try "x".write(to: dir.appendingPathComponent("privat/notizen.md"), atomically: true, encoding: .utf8)
-    let found = Journal.changedFiles(in: dir, sent: [:])
-    try check(found.count == 1 && found[0].url.lastPathComponent == "2026-01-05.md", "nur Tagesdateien")
-    let roundTrip = try isoDecoder.decode(State.self, from: isoEncoder.encode({
-        var state = State(); state.journalSent = [found[0].url.path: found[0].modified]; return state
-    }()))
-    try check(Journal.changedFiles(in: dir, sent: roundTrip.journalSent).isEmpty,
-              "gesendete Datei bleibt auch nach Speichern und Laden liegen")
-    let legacy = try isoDecoder.decode(State.self, from: Data(#"{"biomeImportedUntil":{"x":"2026-01-05T00:00:00Z"}}"#.utf8))
-    try check(legacy.biomeImportedUntil.count == 1 && legacy.journalSent.isEmpty, "alte Zustandsdatei bleibt lesbar")
 }

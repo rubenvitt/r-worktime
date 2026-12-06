@@ -29,10 +29,7 @@ final class AgentCore {
         timers = [
             Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.tick() },
             Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.uploader.flush() },
-            Timer(timeInterval: 900, repeats: true) { [weak self] _ in
-                self?.importScreenTime()
-                self?.uploadJournal()
-            },
+            Timer(timeInterval: 900, repeats: true) { [weak self] _ in self?.importScreenTime() },
         ]
         timers.forEach { RunLoop.main.add($0, forMode: .common) }
         // Vor dem Ruhezustand abschließen, damit die Lücke nicht mitzählt
@@ -40,18 +37,7 @@ final class AgentCore {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.finishCurrent() }
         importScreenTime()
-        uploadJournal()
         uploader.flush()
-    }
-
-    private func uploadJournal() {
-        guard let dir = config.journalURL else { return }
-        let files = Journal.changedFiles(in: dir, sent: state.journalSent)
-        Journal.upload(files, config: config) { [weak self] accepted in
-            guard let self else { return }
-            self.state.journalSent.merge(accepted) { $1 }
-            self.state.save()
-        }
     }
 
     /// Laufende Aktivität sichern, z. B. vor Beenden, Update oder Ruhezustand.
@@ -95,17 +81,6 @@ final class AgentCore {
 struct State: Codable {
     /// Je Biome-Gerät: ab hier beim nächsten Mal lesen (ältester offener Start oder letztes Ende)
     var biomeImportedUntil: [String: Date] = [:]
-    /// Je Journal-Datei: Änderungszeit (Sekunden seit 1970, mit Bruchteilen) beim letzten Senden
-    var journalSent: [String: Double] = [:]
-
-    init() {}
-
-    /// Fehlende Felder älterer Zustandsdateien sind leer, statt alles zu verwerfen.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        biomeImportedUntil = try container.decodeIfPresent([String: Date].self, forKey: .biomeImportedUntil) ?? [:]
-        journalSent = try container.decodeIfPresent([String: Double].self, forKey: .journalSent) ?? [:]
-    }
 
     static func load() -> State {
         (try? isoDecoder.decode(State.self, from: Data(contentsOf: Paths.state))) ?? State()

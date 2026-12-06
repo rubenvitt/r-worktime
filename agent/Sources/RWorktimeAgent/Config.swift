@@ -25,13 +25,6 @@ struct Config: Codable {
     var sendTitles: Bool = true
     /// Bildschirmzeit anderer Geräte aus Biome übernehmen (braucht Festplattenvollzugriff)
     var importScreenTime: Bool = true
-    /// Ordner des Session-Journals (Claude Code), z. B. ~/notes/_System/journal; leer = aus
-    var journalDir: String?
-
-    var journalURL: URL? {
-        guard let dir = journalDir?.trimmingCharacters(in: .whitespaces), !dir.isEmpty else { return nil }
-        return URL(fileURLWithPath: (dir as NSString).expandingTildeInPath, isDirectory: true)
-    }
 
     static func load() throws -> Config {
         try JSONDecoder().decode(Config.self, from: Data(contentsOf: Paths.config))

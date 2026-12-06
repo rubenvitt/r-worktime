@@ -76,8 +76,7 @@ do {
         }
         let args = CommandLine.arguments
         try Config(server: server, sendTitles: !args.contains("--no-titles"),
-                   importScreenTime: !args.contains("--no-screen-time"),
-                   journalDir: argumentValue("--journal")).save()
+                   importScreenTime: !args.contains("--no-screen-time")).save()
         print("Gespeichert: \(Paths.config.path)")
     case "set-token":
         guard let token = readLine(strippingNewline: true)?.trimmingCharacters(in: .whitespaces),
