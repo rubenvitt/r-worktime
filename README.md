@@ -40,6 +40,7 @@ TIMING_TOKEN_ENCRYPTION_KEY="..."   # openssl rand -base64 32, für den Timing-S
 TIMING_SYNC_SCHEDULER="on"          # "off" schaltet den Hintergrund-Sync (Timing und Kalender) ab
 CALENDAR_FEED_HOSTS="timewarp.innoq.io"  # erlaubte Hosts für den Kalender-Feed, kommagetrennt
 REGISTRATION_ENABLED="false"        # "true" erlaubt neue Accounts über /register
+TRUSTED_PROXY_HOPS="1"              # Proxys vor der App: 1 = nur Traefik, 2 = Cloudflare und Traefik
 ANTHROPIC_API_KEY="..."             # optional: Button „KI-Vorschlag“ beim Nachtragen; sendet Fenstertitel und URLs des Zeitraums an Anthropic
 ```
 
@@ -186,7 +187,11 @@ Erfassung & API trennen. Ein API-Token geht weiterhin per
 
 Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Nach zehn falschen
 Passwörtern je E-Mail-Adresse und IP (oder 50 je Adresse) sperrt die Anmeldung für eine
-Viertelstunde.
+Viertelstunde. Die IP liest die App aus `X-Forwarded-For`, von rechts gezählt um
+`TRUSTED_PROXY_HOPS` Stellen. Hinter Cloudflare und Traefik ist das `2`, sonst gilt die IP
+des Cloudflare-Knotens und die Sperre trifft alle, die über ihn kommen. Der Server sollte
+dann nur über Cloudflare erreichbar sein: Wer ihn direkt anspricht, kann die IP-Angabe
+fälschen, die Grenze je Adresse bleibt aber.
 
 ### Bildschirm-Aktivität
 
