@@ -20,7 +20,7 @@ export async function requireAdmin() {
   const user = await requireAuth();
 
   if (user.role !== "ADMIN") {
-    redirect("/dashboard");
+    redirect("/life");
   }
 
   return user;

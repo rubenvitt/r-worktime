@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Worktime",
     description: "Arbeitszeit, Überstunden und Stundenzettel aus Timing.",
     lang: "de",
-    start_url: "/dashboard",
+    start_url: "/life",
     scope: "/",
     display: "standalone",
     background_color: "#f8f9fb",

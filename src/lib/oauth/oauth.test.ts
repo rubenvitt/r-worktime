@@ -79,11 +79,11 @@ describe("safeCallback", () => {
     expect(safeCallback("/oauth/authorize?client_id=x")).toBe(
       "/oauth/authorize?client_id=x",
     );
-    expect(safeCallback("//evil.example")).toBe("/dashboard");
-    expect(safeCallback("/\\evil.example")).toBe("/dashboard");
-    expect(safeCallback("https://evil.example")).toBe("/dashboard");
-    expect(safeCallback("/\t/evil.example")).toBe("/dashboard");
-    expect(safeCallback("/foo/..//evil.example")).toBe("/dashboard");
-    expect(safeCallback(null)).toBe("/dashboard");
+    expect(safeCallback("//evil.example")).toBe("/life");
+    expect(safeCallback("/\\evil.example")).toBe("/life");
+    expect(safeCallback("https://evil.example")).toBe("/life");
+    expect(safeCallback("/\t/evil.example")).toBe("/life");
+    expect(safeCallback("/foo/..//evil.example")).toBe("/life");
+    expect(safeCallback(null)).toBe("/life");
   });
 });

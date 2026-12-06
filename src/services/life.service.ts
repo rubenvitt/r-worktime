@@ -1,0 +1,104 @@
+// Lebenszeit: Woche und Bereich über Arbeit und Privates hinweg.
+
+import { isDateKey, isoWeekMonday, isoWeekOf, shiftDateKey } from "@/lib/dates";
+import { prisma } from "@/lib/prisma";
+import { TrackingError } from "@/lib/tracking/errors";
+import {
+  countsAsLifeTime,
+  type LifeWeek,
+  lifeWeek,
+  NO_AREA,
+  type WeekTotal,
+  weeklyTotals,
+} from "@/lib/tracking/life-stats";
+import { type LifeAreaInfo, listAreas } from "@/services/life-area.service";
+import { rootAreas, rootPath } from "@/services/project.service";
+import { listEntries } from "@/services/tracking.service";
+
+/** Wochen im Verlauf der Bereichsseite */
+export const AREA_WEEKS = 12;
+
+function mondayOf(key: string): string {
+  if (!isDateKey(key)) throw new TrackingError("Ungültiges Datum", 400);
+  const { year, week } = isoWeekOf(key);
+  return isoWeekMonday(year, week);
+}
+
+async function areaResolver(userId: string) {
+  const areas = await rootAreas(prisma, userId);
+  return (path: string | null) =>
+    path ? (areas.get(rootPath(path)) ?? null) : null;
+}
+
+export interface LifeWeekView extends LifeWeek {
+  /** Alle Bereiche, auch archivierte: alte Zeit soll ihren Namen behalten */
+  areaList: LifeAreaInfo[];
+}
+
+/** Woche, in der `day` liegt, mit dem Schnitt der vier Wochen davor. */
+export async function getLifeWeek(
+  userId: string,
+  day: string,
+): Promise<LifeWeekView> {
+  const monday = mondayOf(day);
+  const [entries, areaOf, areaList] = await Promise.all([
+    listEntries(userId, shiftDateKey(monday, -28), shiftDateKey(monday, 6)),
+    areaResolver(userId),
+    listAreas(userId, { includeArchived: true }),
+  ]);
+  return { ...lifeWeek(entries, areaOf, monday), areaList };
+}
+
+export interface AreaStats {
+  /** null = Zeit ohne Bereich */
+  area: LifeAreaInfo | null;
+  weeks: WeekTotal[];
+  /** Projekte der letzten vier Wochen bis einschließlich der gewählten */
+  projects: Array<{ projectPath: string | null; minutes: number }>;
+}
+
+/** Verlauf eines Bereichs bis zur Woche von `day`; `areaId` "none" = ohne Bereich. */
+export async function getAreaStats(
+  userId: string,
+  areaId: string,
+  day: string,
+): Promise<AreaStats> {
+  const monday = mondayOf(day);
+  const area =
+    areaId === NO_AREA
+      ? null
+      : ((await listAreas(userId, { includeArchived: true })).find(
+          (a) => a.id === areaId,
+        ) ?? null);
+  if (areaId !== NO_AREA && !area) {
+    throw new TrackingError("Lebensbereich nicht gefunden", 404);
+  }
+  const [entries, areaOf] = await Promise.all([
+    listEntries(
+      userId,
+      shiftDateKey(monday, -(AREA_WEEKS - 1) * 7),
+      shiftDateKey(monday, 6),
+    ),
+    areaResolver(userId),
+  ]);
+  const inArea = entries.filter(
+    (entry) => (areaOf(entry.projectPath) ?? NO_AREA) === areaId,
+  );
+  const weeks = weeklyTotals(inArea, monday, AREA_WEEKS);
+
+  const recentFrom = shiftDateKey(monday, -21);
+  const to = shiftDateKey(monday, 6);
+  const byProject = new Map<string | null, number>();
+  for (const entry of inArea) {
+    if (entry.date < recentFrom || entry.date > to) continue;
+    if (!countsAsLifeTime(entry)) continue;
+    byProject.set(
+      entry.projectPath,
+      (byProject.get(entry.projectPath) ?? 0) + entry.minutes,
+    );
+  }
+  const projects = [...byProject.entries()]
+    .map(([projectPath, minutes]) => ({ projectPath, minutes }))
+    .sort((a, b) => b.minutes - a.minutes);
+  return { area, weeks, projects };
+}

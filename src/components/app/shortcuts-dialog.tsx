@@ -13,6 +13,8 @@ const GROUPS: Array<{ title: string; items: Array<[string[], string]> }> = [
   {
     title: "Navigation",
     items: [
+      [["g", "z"], "Lebenszeit"],
+      [["g", "r"], "Erfassen"],
       [["g", "h"], "Übersicht"],
       [["g", "w"], "Woche"],
       [["g", "s"], "Stundenzettel"],

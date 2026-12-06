@@ -22,6 +22,7 @@ export function AppShell({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useHotkeys({
+    "g z": () => router.push("/life"),
     "g h": () => router.push("/dashboard"),
     "g w": () => router.push(currentWeekHref()),
     "g r": () => router.push("/track"),

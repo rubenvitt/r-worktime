@@ -68,7 +68,7 @@ export function MobileTopBar({ userEmail }: { userEmail?: string | null }) {
   );
 }
 
-const TABS: NavKey[] = ["overview", "week", "timesheet", "overtime"];
+const TABS: NavKey[] = ["life", "overview", "week", "overtime"];
 
 /** Untere Tab-Leiste mobil mit vier Zielen. */
 export function MobileTabBar() {

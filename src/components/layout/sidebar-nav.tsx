@@ -8,6 +8,7 @@ import { useProblems } from "@/components/app/use-problems";
 import { useTrackingStart } from "@/components/app/use-tracking-start";
 import {
   activeNavKey,
+  NAV_GROUPS,
   NAV_ITEMS,
   type NavItem,
   type NavKey,
@@ -18,8 +19,6 @@ import { UserMenu } from "@/components/layout/user-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatMonth } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-const GROUPS = ["Monatsabschluss", "Auswertung"] as const;
 
 function ProblemsCount() {
   const tracking = useTrackingStart();
@@ -88,18 +87,20 @@ export function NavList({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <nav aria-label="Hauptnavigation" className="space-y-4">
-      <ul className="space-y-0.5">
-        {top.map((item) => (
-          <li key={item.key}>
-            <NavLink
-              item={item}
-              active={active === item.key}
-              onNavigate={onNavigate}
-            />
-          </li>
-        ))}
-      </ul>
-      {GROUPS.map((group) => (
+      {top.length > 0 ? (
+        <ul className="space-y-0.5">
+          {top.map((item) => (
+            <li key={item.key}>
+              <NavLink
+                item={item}
+                active={active === item.key}
+                onNavigate={onNavigate}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {NAV_GROUPS.map((group) => (
         <div key={group}>
           <h2 className="mb-1 px-2 text-xs text-muted-foreground">{group}</h2>
           <ul className="space-y-0.5">
@@ -147,7 +148,7 @@ export function NavFooter({
 export function Wordmark({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <Link
-      href="/dashboard"
+      href="/life"
       onClick={onNavigate}
       className="inline-flex h-8 items-center gap-2 rounded-md px-2 text-sm font-semibold tracking-[-0.01em]"
     >
