@@ -22,6 +22,7 @@ import {
   joinDescription,
 } from "@/lib/tracking/classify";
 import { TrackingError } from "@/lib/tracking/errors";
+import type { PickerProject } from "@/lib/tracking/project-tree";
 import { overtimeService } from "@/services/overtime.service";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -29,20 +30,8 @@ type Db = Prisma.TransactionClient | typeof prisma;
 /** Wie Zunder und die Timing-Einstellungen */
 export const MAX_PROJECT_PATH_CHARS = 500;
 
-export interface ProjectInfo {
-  id: string;
-  parentId: string | null;
-  name: string;
-  path: string;
-  /** Arbeit oder privat, geerbt von der nächsten Arbeits-Wurzel */
-  kind: EntryKind;
-  /** Selbst als Arbeits-Wurzel markiert */
-  work: boolean;
-  color: string | null;
-  archived: boolean;
-  /** Beginn des jüngsten Eintrags genau in diesem Projekt */
-  lastUsedAt: string | null;
-}
+/** Projekt wie Picker, MCP und KI-Vorschlag es sehen */
+export type ProjectInfo = PickerProject;
 
 export function normalizeProjectPath(path: string): string {
   return joinTitleChain(splitProjectPath(path));
@@ -197,6 +186,8 @@ export async function listProjects(
     if (!previous || previous < at) lastUsed.set(row.projectPath, at);
   }
   await ensureProjects(prisma, userId, lastUsed.keys());
+  // Ohne markierte Wurzel den Standard "Work" anlegen, damit Liste und Schalter stimmen
+  await workRootsIn(prisma, userId);
 
   const [projects, roots] = await Promise.all([
     prisma.project.findMany({

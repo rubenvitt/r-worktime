@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { ProjectPicker } from "@/components/tracking/project-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -81,7 +83,19 @@ interface TimeEntryData {
   billingStatus: string | null;
   source?: string;
   externalId?: string | null;
+  absenceId?: string | null;
   projectPath?: string | null;
+}
+
+/** Projekt ändern geht nur bei selbst angelegter Arbeitszeit, wie unter „Erfassen“ */
+function projectEditable(entry: TimeEntryData | null): boolean {
+  return (
+    !!entry &&
+    entry.source === "MANUAL" &&
+    !entry.externalId &&
+    !entry.absenceId &&
+    entry.type === EntryType.WORK
+  );
 }
 
 function syncEditHint(entry: TimeEntryData | null): string | null {
@@ -110,6 +124,7 @@ export function EditEntryDialog({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [entryData, setEntryData] = useState<TimeEntryData | null>(null);
+  const [projectPath, setProjectPath] = useState("");
 
   const form = useForm<EditEntryFormData>({
     resolver: zodResolver(editEntrySchema),
@@ -134,6 +149,7 @@ export function EditEntryDialog({
 
       const entry = await response.json();
       setEntryData(entry);
+      setProjectPath(entry.projectPath ?? "");
 
       // Populate form with entry data
       const startDate = parseISO(entry.startTime);
@@ -207,13 +223,44 @@ export function EditEntryDialog({
         throw new Error("Fehler beim Speichern des Eintrags");
       }
 
+      // Projekt über die Erfassung: wechselt es nach privat, wandert der Eintrag
+      // Nur bei Typ Arbeit: die Erfassung leitet den Typ aus dem Projekt ab
+      // und würde einen gleichzeitig gewählten anderen Typ überschreiben
+      if (
+        projectEditable(entryData) &&
+        data.type === EntryType.WORK &&
+        projectPath !== (entryData?.projectPath ?? "")
+      ) {
+        const projectResponse = await fetch(
+          `/api/tracking/entries/${entryId}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectPath: projectPath || null }),
+          },
+        );
+        const body = await projectResponse.json().catch(() => null);
+        if (!projectResponse.ok || !body?.success) {
+          throw new Error(body?.error ?? "Projekt nicht gespeichert");
+        }
+        if (body.data?.kind === "personal") {
+          toast.info(
+            "Das Projekt ist privat – der Eintrag zählt jetzt als private Zeit.",
+          );
+        }
+      }
+
       toast.success("Eintrag gespeichert");
       onEntryUpdated();
       onOpenChange(false);
       form.reset();
     } catch (error) {
       console.error("Error updating entry:", error);
-      toast.error("Der Eintrag konnte nicht gespeichert werden.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Der Eintrag konnte nicht gespeichert werden.",
+      );
     } finally {
       setSaving(false);
     }
@@ -235,6 +282,7 @@ export function EditEntryDialog({
   const watchedStart = form.watch("startTime");
   const watchedEnd = form.watch("endTime");
   const watchedDate = form.watch("date");
+  const watchedType = form.watch("type");
   const computedMinutes =
     watchedStart && watchedEnd && watchedDate
       ? hoursToMinutes(calculateDuration(watchedStart, watchedEnd, watchedDate))
@@ -255,7 +303,7 @@ export function EditEntryDialog({
               "Lade Eintrag …"
             )}
           </DialogDescription>
-          {entryData?.projectPath ? (
+          {entryData?.projectPath && !projectEditable(entryData) ? (
             <p
               className="truncate text-[13px] text-muted-foreground"
               title={entryData.projectPath}
@@ -403,6 +451,31 @@ export function EditEntryDialog({
                     </FormItem>
                   )}
                 />
+
+                {projectEditable(entryData) ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-entry-project">Projekt</Label>
+                    <ProjectPicker
+                      id="edit-entry-project"
+                      value={projectPath}
+                      onChange={setProjectPath}
+                      disabled={watchedType !== EntryType.WORK}
+                      aria-describedby={
+                        watchedType !== EntryType.WORK
+                          ? "edit-entry-project-hint"
+                          : undefined
+                      }
+                    />
+                    {watchedType !== EntryType.WORK ? (
+                      <p
+                        id="edit-entry-project-hint"
+                        className="text-[13px] text-muted-foreground"
+                      >
+                        Das Projekt lässt sich nur bei Typ Arbeit ändern.
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {entryData?.billingStatus ? (
                   <p className="text-[13px] text-muted-foreground">
