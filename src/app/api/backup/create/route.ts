@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
           createdAt: entry.createdAt.toISOString(),
           updatedAt: entry.updatedAt.toISOString(),
         })),
-        // Private Zeit; der Restore übernimmt sie noch nicht, ältere Backups haben das Feld nicht
+        // Private Zeit; ältere Backups haben dieses Feld nicht
         personalEntries: personalEntries.map((entry) => ({
           id: entry.id,
           date: dateKeyFromDbDate(entry.date),
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
           externalId: entry.externalId,
           source: entry.source,
         })),
-        // Projektbaum; der Restore übernimmt ihn noch nicht, ältere Backups haben das Feld nicht
+        // Projektbaum; ältere Backups haben dieses Feld nicht
         projects: projects.map((project) => ({
           id: project.id,
           parentId: project.parentId,

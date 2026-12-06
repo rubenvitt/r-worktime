@@ -4,6 +4,8 @@ import { auth } from "@/lib/auth";
 import {
   absencesFromBackup,
   keepMissingSyncFields,
+  personalEntriesFromBackup,
+  projectsFromBackup,
   type RestoredAbsence,
   resolveRestoreSource,
   restoreAbsenceId,
@@ -13,7 +15,7 @@ import {
 import { berlinDayStart } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { overtimeService } from "@/services/overtime.service";
-import { applyWorkRoots } from "@/services/project.service";
+import { applyWorkRoots, ensureProjects } from "@/services/project.service";
 import { EntryType } from "@/types/database";
 
 interface BackupStatistics {
@@ -69,6 +71,10 @@ interface BackupData {
     travelDays?: Array<{ date: string; isTravel: boolean }>;
     /** Abwesenheiten; fehlt in älteren Backups */
     absences?: unknown[];
+    /** Projektbaum; fehlt in älteren Backups */
+    projects?: unknown[];
+    /** Private Zeit; fehlt in älteren Backups */
+    personalEntries?: unknown[];
   };
 }
 
@@ -141,15 +147,33 @@ export async function POST(request: NextRequest) {
       travelDaysSkipped: 0,
       absencesRestored: 0,
       absencesSkipped: 0,
+      projectsRestored: 0,
+      projectsSkipped: 0,
+      personalEntriesCreated: 0,
+      personalEntriesUpdated: 0,
+      personalEntriesSkipped: 0,
       errors: [] as string[],
     };
     // null = Backup ohne Reisetage (älteres Format) → nichts anfassen
     const travelDays = travelDaysFromBackup(backupData.userData);
     // null = Backup ohne Abwesenheiten (älteres Format) → nichts anfassen
     const absences = absencesFromBackup(backupData.userData);
+    // null = Backup ohne Projekte bzw. private Zeit (älteres Format) → nichts anfassen
+    const projects = projectsFromBackup(backupData.userData);
+    const personalEntries = personalEntriesFromBackup(backupData.userData);
 
     // Start transaction
     await prisma.$transaction(async (tx) => {
+      // Ohne „Einstellungen wiederherstellen“ bleiben die aktuellen Arbeits-Wurzeln
+      const previousRoots = restoreSettings
+        ? []
+        : (
+            await tx.project.findMany({
+              where: { userId: session.user.id, work: true },
+              select: { path: true },
+            })
+          ).map((project) => project.path);
+
       // Clear existing data if requested
       if (replaceExisting) {
         await tx.timeEntry.deleteMany({
@@ -159,6 +183,18 @@ export async function POST(request: NextRequest) {
         // Abwesenheiten nur ersetzen, wenn das Backup welche mitbringt
         if (absences !== null) {
           await tx.absence.deleteMany({
+            where: { userId: session.user.id },
+          });
+        }
+
+        if (personalEntries !== null) {
+          await tx.personalEntry.deleteMany({
+            where: { userId: session.user.id },
+          });
+        }
+
+        if (projects !== null) {
+          await tx.project.deleteMany({
             where: { userId: session.user.id },
           });
         }
@@ -192,6 +228,43 @@ export async function POST(request: NextRequest) {
         } catch (error) {
           results.errors.push(`Failed to restore settings: ${error}`);
         }
+      }
+
+      // Projekte nach den Settings, damit ihre Arbeit-Flags gelten. Abgleich
+      // über den Pfad; ensureProjects legt Pfade samt Eltern an, die Backup-IDs
+      // bleiben außen vor.
+      if (projects?.length) {
+        try {
+          await ensureProjects(
+            tx,
+            session.user.id,
+            projects.map((project) => project.path),
+          );
+          for (const project of projects) {
+            await tx.project.update({
+              where: {
+                userId_path: { userId: session.user.id, path: project.path },
+              },
+              data: {
+                name: project.name,
+                color: project.color,
+                ...(restoreSettings ? { work: project.work } : {}),
+                archivedAt: project.archivedAt
+                  ? new Date(project.archivedAt)
+                  : null,
+                timingPaths: project.timingPaths,
+              },
+            });
+            results.projectsRestored++;
+          }
+        } catch (error) {
+          results.projectsSkipped = projects.length - results.projectsRestored;
+          results.errors.push(`Failed to restore projects: ${error}`);
+        }
+      }
+      // Ersetzen hat die Projekte samt Arbeit-Flags gelöscht – auch bei leerer Liste
+      if (replaceExisting && projects !== null && previousRoots.length > 0) {
+        await applyWorkRoots(tx, session.user.id, previousRoots);
       }
 
       // Abwesenheiten vor den Einträgen: die neuen IDs ersetzen die alten
@@ -328,6 +401,23 @@ export async function POST(request: NextRequest) {
               ? { ...entryData, createdAt: backupCreatedAt }
               : entryData;
 
+          // Seit dem Backup in die private Zeit gewandert (gleiche ID oder
+          // externe ID) → aktueller Stand gilt
+          const identity = [
+            ...(entry.id ? [{ id: entry.id }] : []),
+            ...(externalId ? [{ externalId }] : []),
+          ];
+          if (
+            identity.length > 0 &&
+            (await tx.personalEntry.findFirst({
+              where: { userId: session.user.id, OR: identity },
+              select: { id: true },
+            }))
+          ) {
+            results.entriesSkipped++;
+            continue;
+          }
+
           // Gleiche externe ID → vorhandenen Eintrag aktualisieren (Unique-Key)
           const existingByExternalId = externalId
             ? await tx.timeEntry.findUnique({
@@ -375,6 +465,79 @@ export async function POST(request: NextRequest) {
         } catch (error) {
           results.entriesSkipped++;
           results.errors.push(`Failed to process entry: ${error}`);
+        }
+      }
+
+      // Private Zeit: über ID oder externe ID abgleichen, sonst anlegen
+      for (const entry of personalEntries ?? []) {
+        const date = berlinDayStart(entry.date);
+        if (
+          (dateRange?.from && date < new Date(dateRange.from)) ||
+          (dateRange?.to && date > new Date(dateRange.to))
+        ) {
+          results.personalEntriesSkipped++;
+          continue;
+        }
+        try {
+          const data = {
+            userId: session.user.id,
+            date,
+            startTime: new Date(entry.startTime),
+            endTime: new Date(entry.endTime),
+            duration: entry.duration,
+            title: entry.title,
+            notes: entry.notes,
+            projectPath: entry.projectPath,
+            externalId: entry.externalId,
+            source: entry.source,
+          };
+          // Identität: externe ID, sonst die ID aus dem Backup. Private Einträge
+          // dürfen gleich beginnen, ein Feldvergleich würde sie zusammenlegen.
+          const identity = [
+            ...(entry.id ? [{ id: entry.id }] : []),
+            ...(entry.externalId ? [{ externalId: entry.externalId }] : []),
+          ];
+          // Seit dem Backup zur Arbeit gewandert → aktueller Stand gilt
+          if (
+            identity.length > 0 &&
+            (await tx.timeEntry.findFirst({
+              where: { userId: session.user.id, OR: identity },
+              select: { id: true },
+            }))
+          ) {
+            results.personalEntriesSkipped++;
+            continue;
+          }
+          const existing =
+            identity.length > 0
+              ? await tx.personalEntry.findFirst({
+                  where: { userId: session.user.id, OR: identity },
+                  select: { id: true },
+                })
+              : null;
+          // Backup-ID behalten, damit ein zweiter Restore denselben Eintrag
+          // trifft – außer sie ist anderweitig vergeben (z. B. anderes Konto).
+          // shortcut: dann neue ID ohne Zuordnung, ein wiederholter Restore in
+          // dieses Konto legt solche Einträge (ohne externe ID) erneut an.
+          const idTaken =
+            !existing &&
+            entry.id !== null &&
+            (await tx.personalEntry.findUnique({
+              where: { id: entry.id },
+              select: { id: true },
+            })) !== null;
+          if (existing) {
+            await tx.personalEntry.update({ where: { id: existing.id }, data });
+            results.personalEntriesUpdated++;
+          } else {
+            await tx.personalEntry.create({
+              data: entry.id && !idTaken ? { ...data, id: entry.id } : data,
+            });
+            results.personalEntriesCreated++;
+          }
+        } catch (error) {
+          results.personalEntriesSkipped++;
+          results.errors.push(`Failed to restore personal entry: ${error}`);
         }
       }
 
@@ -488,6 +651,9 @@ export async function PUT(request: NextRequest) {
         hasSettings: !!backupData.userData.settings,
         travelDays: travelDaysFromBackup(backupData.userData)?.length ?? 0,
         absences: absencesFromBackup(backupData.userData)?.length ?? 0,
+        projects: projectsFromBackup(backupData.userData)?.length ?? 0,
+        personalEntries:
+          personalEntriesFromBackup(backupData.userData)?.length ?? 0,
         dateRange,
         entryTypes,
         warnings:

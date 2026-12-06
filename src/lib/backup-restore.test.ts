@@ -5,6 +5,8 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import {
   absencesFromBackup,
   keepMissingSyncFields,
+  personalEntriesFromBackup,
+  projectsFromBackup,
   resolveRestoreSource,
   restoreAbsenceId,
   settingsFromBackup,
@@ -273,5 +275,122 @@ describe("restoreAbsenceId", () => {
 
   it("lässt das Feld bei älteren Backups unangetastet (undefined)", () => {
     expect(restoreAbsenceId({}, ids)).toBeUndefined();
+  });
+});
+
+describe("projectsFromBackup", () => {
+  it("liefert null für ältere Backups ohne Projekte", () => {
+    expect(projectsFromBackup({ entries: [] })).toBeNull();
+    expect(projectsFromBackup(null)).toBeNull();
+  });
+
+  it("normalisiert Pfade, sortiert Eltern vor Kinder und verwirft Leeres", () => {
+    const result = projectsFromBackup({
+      projects: [
+        {
+          id: "p2",
+          path: "Work ▸  Kunde A ",
+          name: "egal",
+          color: "blue",
+          work: false,
+          archivedAt: "2026-01-02T00:00:00.000Z",
+          timingPaths: ["Alt ▸ Kunde", 3, "Alt ▸ Kunde"],
+        },
+        { id: "p1", path: "Work", work: true },
+        { id: "p3", path: " ▸ " },
+        { id: "p4", path: "Hobby", archivedAt: "kein Datum" },
+        "kaputt",
+      ],
+    });
+    expect(result).toEqual([
+      {
+        path: "Hobby",
+        name: "Hobby",
+        color: null,
+        work: false,
+        archivedAt: null,
+        timingPaths: [],
+      },
+      {
+        path: "Work",
+        name: "Work",
+        color: null,
+        work: true,
+        archivedAt: null,
+        timingPaths: [],
+      },
+      {
+        path: "Work ▸ Kunde A",
+        name: "Kunde A",
+        color: "blue",
+        work: false,
+        archivedAt: "2026-01-02T00:00:00.000Z",
+        timingPaths: ["Alt ▸ Kunde"],
+      },
+    ]);
+  });
+
+  it("nimmt bei doppelten Pfaden die letzte Zeile", () => {
+    const result = projectsFromBackup({
+      projects: [
+        { path: "Work", color: "red" },
+        { path: "Work", color: "green" },
+      ],
+    });
+    expect(result?.map((p) => p.color)).toEqual(["green"]);
+  });
+});
+
+describe("personalEntriesFromBackup", () => {
+  const valid = {
+    id: "x",
+    date: "2026-03-01",
+    startTime: "2026-03-01T09:00:00.000Z",
+    endTime: "2026-03-01T10:30:00.000Z",
+    duration: "1.50",
+    title: "Lesen",
+    notes: "",
+    projectPath: "Hobby ▸  Bücher",
+    externalId: "timing-1",
+    source: "TIMING_SYNC",
+  };
+
+  it("liefert null für ältere Backups ohne private Zeit", () => {
+    expect(personalEntriesFromBackup({ entries: [] })).toBeNull();
+  });
+
+  it("übernimmt gültige Einträge mit normalisiertem Pfad", () => {
+    expect(personalEntriesFromBackup({ personalEntries: [valid] })).toEqual([
+      {
+        id: "x",
+        date: "2026-03-01",
+        startTime: "2026-03-01T09:00:00.000Z",
+        endTime: "2026-03-01T10:30:00.000Z",
+        duration: 1.5,
+        title: "Lesen",
+        notes: null,
+        projectPath: "Hobby ▸ Bücher",
+        externalId: "timing-1",
+        source: "TIMING_SYNC",
+      },
+    ]);
+  });
+
+  it("verwirft kaputte Zeilen und setzt unbekannte Quellen auf MANUAL", () => {
+    const result = personalEntriesFromBackup({
+      personalEntries: [
+        { ...valid, date: "01.03.2026" },
+        { ...valid, startTime: "gestern" },
+        { ...valid, endTime: "2026-03-01T08:00:00.000Z" },
+        { ...valid, duration: "viel" },
+        { ...valid, source: "UNBEKANNT", projectPath: null, externalId: null },
+      ],
+    });
+    expect(result).toHaveLength(1);
+    expect(result?.[0]).toMatchObject({
+      source: "MANUAL",
+      projectPath: null,
+      externalId: null,
+    });
   });
 });

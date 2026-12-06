@@ -177,7 +177,7 @@ gespeichert wird der SHA-256-Hash). Mit `Authorization: Bearer <token>`:
 | Methode | Pfad | Zweck |
 |---|---|---|
 | GET / POST | `/api/tracking/entries?from=&to=` | Einträge eines Zeitraums (Berlin-Tage) / anlegen |
-| PATCH / DELETE | `/api/tracking/entries/:id` | ändern (neue ID) / löschen |
+| PATCH / DELETE | `/api/tracking/entries/:id` | ändern (ID bleibt) / löschen |
 | GET / POST / DELETE | `/api/tracking/timer` | Status / starten / stoppen |
 | GET | `/api/tracking/projects` | bekannte Projektpfade |
 | GET | `/api/tracking/summary?from=&to=` | Minuten gesamt, nach Art, Ebene, Projekt |

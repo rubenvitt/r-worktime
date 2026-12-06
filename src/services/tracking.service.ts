@@ -156,9 +156,12 @@ async function insertEntry(
   classification: Classification,
   /** Gespeicherte Dauer übernehmen statt aus Beginn und Ende zu rechnen */
   keepDuration?: Prisma.Decimal,
+  /** ID beim Wechsel Arbeit ↔ privat behalten */
+  keepId?: string,
 ): Promise<TrackedEntry> {
   const { start, end } = validTimes(input);
   const base = {
+    ...(keepId && { id: keepId }),
     userId,
     date: berlinDayStart(berlinDateKey(start)),
     startTime: start,
@@ -316,7 +319,9 @@ export async function updateEntry(
 
   const updated = await prisma.$transaction(async (tx) => {
     if (classification.kind !== current.kind) {
-      // Art wechselt (Arbeit ↔ privat): neu anlegen, die ID ändert sich
+      // Art wechselt (Arbeit ↔ privat): in der anderen Tabelle neu anlegen,
+      // mit derselben ID wie beim Umsortieren (applyMoves), damit ein Restore
+      // den Eintrag wiedererkennt
       if (current.kind === "work") {
         await tx.timeEntry.delete({ where: { id } });
       } else {
@@ -328,6 +333,7 @@ export async function updateEntry(
         merged,
         classification,
         times ? undefined : duration,
+        id,
       );
     }
 

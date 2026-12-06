@@ -7,6 +7,7 @@ import {
 import { isAbsenceKind } from "@/lib/absences/kinds";
 import { ADJUSTMENT_MARKER } from "@/lib/adjustment";
 import { isDateKey } from "@/lib/dates";
+import { joinTitleChain, splitProjectPath } from "@/lib/timing/project-path";
 
 // Hilfen für den Restore alter und neuer Backups (reine Funktionen, testbar).
 
@@ -265,4 +266,136 @@ export function restoreAbsenceId(
   if (!("absenceId" in entry)) return undefined;
   if (!entry.absenceId) return null;
   return restoredIds.get(entry.absenceId) ?? null;
+}
+
+export interface RestoredProject {
+  /** Normalisierter Pfad; das Projekt wird über ihn abgeglichen, nicht über die ID */
+  path: string;
+  name: string;
+  color: string | null;
+  work: boolean;
+  /** ISO-Zeitstempel */
+  archivedAt: string | null;
+  timingPaths: string[];
+}
+
+function normalizedPath(value: unknown): string {
+  return typeof value === "string"
+    ? joinTitleChain(splitProjectPath(value))
+    : "";
+}
+
+/** Anzahl der Pfadsegmente; Eltern stehen so vor ihren Kindern */
+function projectDepth(path: string): number {
+  return splitProjectPath(path).length;
+}
+
+/**
+ * Projektbaum aus `userData` eines Backups, Eltern vor Kindern. Ältere
+ * Backups kennen `projects` nicht → null; dann fasst ein Restore die
+ * Projekte nicht an. Zeilen ohne Pfad fallen weg, bei Dubletten gilt die
+ * letzte. Der Name ist das letzte Pfadsegment.
+ */
+export function projectsFromBackup(
+  userData: unknown,
+): RestoredProject[] | null {
+  if (!userData || typeof userData !== "object") return null;
+  const raw = (userData as Record<string, unknown>).projects;
+  if (!Array.isArray(raw)) return null;
+
+  const byPath = new Map<string, RestoredProject>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const path = normalizedPath(row.path);
+    if (!path) continue;
+    const segments = splitProjectPath(path);
+    const archivedAt = optionalString(row.archivedAt);
+    byPath.set(path, {
+      path,
+      name: segments[segments.length - 1],
+      color: optionalString(row.color),
+      work: row.work === true,
+      archivedAt:
+        archivedAt && !Number.isNaN(new Date(archivedAt).getTime())
+          ? archivedAt
+          : null,
+      timingPaths: Array.isArray(row.timingPaths)
+        ? [...new Set(row.timingPaths.map(normalizedPath).filter(Boolean))]
+        : [],
+    });
+  }
+  return [...byPath.values()].sort(
+    (a, b) =>
+      projectDepth(a.path) - projectDepth(b.path) ||
+      a.path.localeCompare(b.path),
+  );
+}
+
+export interface RestoredPersonalEntry {
+  /** ID im Backup: stabile Identität, auch wenn der Eintrag inzwischen zur Arbeit gewandert ist */
+  id: string | null;
+  /** "YYYY-MM-DD" */
+  date: string;
+  /** ISO-Zeitstempel */
+  startTime: string;
+  endTime: string;
+  /** Stunden */
+  duration: number;
+  title: string | null;
+  notes: string | null;
+  projectPath: string | null;
+  externalId: string | null;
+  source: EntrySource;
+}
+
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && !Number.isNaN(new Date(value).getTime());
+}
+
+/**
+ * Private Einträge aus `userData` eines Backups. Ältere Backups kennen
+ * `personalEntries` nicht → null; dann fasst ein Restore die private Zeit
+ * nicht an. Ungültige Zeilen (Datum, Zeiten, Dauer) fallen weg; eine
+ * unbekannte Quelle gilt als MANUAL.
+ */
+export function personalEntriesFromBackup(
+  userData: unknown,
+): RestoredPersonalEntry[] | null {
+  if (!userData || typeof userData !== "object") return null;
+  const raw = (userData as Record<string, unknown>).personalEntries;
+  if (!Array.isArray(raw)) return null;
+
+  const result: RestoredPersonalEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const date = typeof row.date === "string" ? row.date.slice(0, 10) : "";
+    const duration = Number.parseFloat(String(row.duration));
+    if (
+      !isDateKey(date) ||
+      !isTimestamp(row.startTime) ||
+      !isTimestamp(row.endTime) ||
+      new Date(row.endTime) < new Date(row.startTime) ||
+      !Number.isFinite(duration) ||
+      duration < 0
+    ) {
+      continue;
+    }
+    result.push({
+      id: optionalString(row.id),
+      date,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      duration,
+      title: optionalString(row.title),
+      notes: optionalString(row.notes),
+      projectPath: normalizedPath(row.projectPath) || null,
+      externalId: optionalString(row.externalId),
+      source: (Object.values(EntrySource) as unknown[]).includes(row.source)
+        ? (row.source as EntrySource)
+        : EntrySource.MANUAL,
+    });
+  }
+  return result;
 }
