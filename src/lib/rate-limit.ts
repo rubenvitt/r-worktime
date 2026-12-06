@@ -104,3 +104,39 @@ export const strictRateLimit = rateLimit({
   max: 10, // 10 requests per minute for sensitive operations
   message: "Rate limit exceeded for this operation.",
 });
+
+/**
+ * Adresse des Aufrufers hinter Traefik: der rechte Eintrag von
+ * X-Forwarded-For, den der eigene Proxy anhängt. Weiter links steht, was der
+ * Client selbst mitschickt.
+ */
+export function clientIp(request: Request | undefined): string {
+  const forwarded = request?.headers.get("x-forwarded-for");
+  const last = forwarded?.split(",").at(-1)?.trim();
+  return last || request?.headers.get("x-real-ip") || "local";
+}
+
+/** Zählt nur Fehlversuche; ein Erfolg setzt zurück. */
+export function failureLimiter(options: { windowMs: number; max: number }) {
+  const store = new Map<string, { count: number; resetTime: number }>();
+  return {
+    blocked(key: string): boolean {
+      const entry = store.get(key);
+      if (entry && entry.resetTime < Date.now()) store.delete(key);
+      return (store.get(key)?.count ?? 0) >= options.max;
+    },
+    fail(key: string): void {
+      const now = Date.now();
+      for (const [k, v] of store) if (v.resetTime < now) store.delete(k);
+      const entry = store.get(key) ?? {
+        count: 0,
+        resetTime: now + options.windowMs,
+      };
+      entry.count++;
+      store.set(key, entry);
+    },
+    reset(key: string): void {
+      store.delete(key);
+    },
+  };
+}

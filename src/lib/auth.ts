@@ -5,10 +5,12 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "@/lib/auth.config";
 import { prisma } from "@/lib/prisma";
-import { rateLimit } from "@/lib/rate-limit";
+import { clientIp, failureLimiter } from "@/lib/rate-limit";
 
-// Öffentlich erreichbar: höchstens 10 Fehlversuche je Adresse und Viertelstunde
-const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+// Öffentlich erreichbar: höchstens 10 Fehlversuche je E-Mail und IP pro
+// Viertelstunde. Nur Fehlversuche zählen, sonst sperrt jeder, der die
+// Adresse kennt, den Nutzer aus.
+const loginFailures = failureLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -24,8 +26,8 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         if (!credentials?.email || !credentials?.password) {
           return null;
         }
-        const email = String(credentials.email).toLowerCase();
-        if (await loginLimit(request, `login:${email}`)) return null;
+        const key = `${String(credentials.email).toLowerCase()}|${clientIp(request)}`;
+        if (loginFailures.blocked(key)) return null;
 
         const user = await prisma.user.findUnique({
           where: {
@@ -34,6 +36,7 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         });
 
         if (!user?.password) {
+          loginFailures.fail(key);
           return null;
         }
 
@@ -43,8 +46,10 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         );
 
         if (!isPasswordValid) {
+          loginFailures.fail(key);
           return null;
         }
+        loginFailures.reset(key);
 
         return {
           id: user.id,

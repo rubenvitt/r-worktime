@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 import { OAuthError, registerClient } from "@/lib/oauth/oauth";
-import { rateLimit } from "@/lib/rate-limit";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 const limit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10 });
 
 // RFC 7591, offen für jeden: Ein Client allein bekommt noch keinen Zugriff,
 // dafür muss der Nutzer angemeldet zustimmen.
 export async function POST(request: Request) {
-  const limited = await limit(
-    request,
-    `oauth-register:${request.headers.get("x-forwarded-for") ?? "local"}`,
-  );
+  const limited = await limit(request, `oauth-register:${clientIp(request)}`);
   if (limited) return limited;
   let body: unknown;
   try {

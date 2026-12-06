@@ -184,8 +184,8 @@ Refresh-Tokens 30 Tage mit Rotation. Verbundene Apps lassen sich unter Einstellu
 Erfassung & API trennen. Ein API-Token geht weiterhin per
 `--header "Authorization: Bearer <token>"`.
 
-Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Die Anmeldung ist
-auf zehn Versuche je E-Mail-Adresse und Viertelstunde begrenzt.
+Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Nach zehn falschen
+Passwörtern je E-Mail-Adresse und IP sperrt die Anmeldung für eine Viertelstunde.
 
 ### Bildschirm-Aktivität
 

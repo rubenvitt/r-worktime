@@ -9,7 +9,7 @@ import {
   CardHeader,
 } from "@/components/ui/card";
 import { auth } from "@/lib/auth";
-import { clientRedirect, validateAuthorize } from "@/lib/oauth/oauth";
+import { validateAuthorize } from "@/lib/oauth/oauth";
 
 export const dynamic = "force-dynamic";
 
@@ -41,20 +41,9 @@ export default async function AuthorizePage({
   const proto = h.get("x-forwarded-proto") ?? "http";
   const request = new Request(`${proto}://${host}/oauth/authorize`);
   const result = await validateAuthorize(query, request);
+  // Fehler vor der Zustimmung nie an den Client weiterleiten: Mit offener
+  // Registrierung wäre das sonst ein Redirect auf beliebige Adressen.
   if (!result.ok) {
-    if (result.redirect) {
-      redirect(
-        clientRedirect(
-          result.redirect.uri,
-          {
-            error: result.redirect.error,
-            error_description: result.message,
-            state: result.redirect.state,
-          },
-          request,
-        ),
-      );
-    }
     return (
       <Card className={CARD_CLASS}>
         <CardHeader className={CARD_SECTION_CLASS}>
