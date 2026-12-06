@@ -83,6 +83,7 @@ describe("safeCallback", () => {
     expect(safeCallback("/\\evil.example")).toBe("/dashboard");
     expect(safeCallback("https://evil.example")).toBe("/dashboard");
     expect(safeCallback("/\t/evil.example")).toBe("/dashboard");
+    expect(safeCallback("/foo/..//evil.example")).toBe("/dashboard");
     expect(safeCallback(null)).toBe("/dashboard");
   });
 });

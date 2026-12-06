@@ -8,6 +8,8 @@ export function safeCallback(value: string | null | undefined): string {
   }
   const base = "http://callback.invalid";
   const url = new URL(value, base);
-  if (url.origin !== base) return "/dashboard";
-  return url.pathname + url.search + url.hash;
+  const path = url.pathname + url.search + url.hash;
+  // Die Normalisierung kann wieder "//host" erzeugen ("/a/..//host")
+  if (url.origin !== base || path.startsWith("//")) return "/dashboard";
+  return path;
 }
