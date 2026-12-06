@@ -11,6 +11,7 @@ import {
   suggestFromHistory,
 } from "@/lib/tracking/activity-blocks";
 import { activityHours } from "@/lib/tracking/activity-hours";
+import { journalBetween } from "@/services/journal.service";
 import { listEntries, TrackingError } from "@/services/tracking.service";
 
 const MAX_ACTIVITY_MS = 24 * 3_600_000;
@@ -196,11 +197,12 @@ export async function activityBlocksOfDay(
   day: string,
 ): Promise<ActivityBlock[]> {
   const { start, end } = dayRange(day, day);
-  const [spans, entries, history] = await Promise.all([
+  const [spans, entries, history, journal] = await Promise.all([
     activitySpans(userId, start, end),
     // Vortag dazu: Einträge über Mitternacht gehören zu ihrem Starttag
     listEntries(userId, shiftDateKey(day, -1), day),
     recentEntries(userId, day),
+    journalBetween(userId, start, end),
   ]);
   const covered = entries.map((entry) => ({
     start: new Date(entry.start),
@@ -209,5 +211,15 @@ export async function activityBlocksOfDay(
   return activityBlocks(spans, covered).map((block) => ({
     ...block,
     suggestion: suggestFromHistory(block, history),
+    journal: journal
+      .filter(
+        (item) =>
+          item.start < new Date(block.end) && item.end > new Date(block.start),
+      )
+      .map((item) => ({
+        ...item,
+        start: item.start.toISOString(),
+        end: item.end.toISOString(),
+      })),
   }));
 }

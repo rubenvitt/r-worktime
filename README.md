@@ -198,6 +198,12 @@ und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-App
 `activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
 Arbeitszeit.
 
+Das Session-Journal von Claude Code (Tagesdateien `<sphäre>/JJJJ-MM-TT.md`) nimmt
+`POST /api/tracking/journal` mit API-Token an: `{"files": ["<Markdown>", …]}`, je Datei werden
+die Einträge des Tags ersetzt. Bei uns schickt das Vault Cockpit jede geänderte Datei.
+„Erfassen“ zeigt die Sessions beim passenden Block, und der KI-Vorschlag nimmt sie als
+Kontext. Den Vorschlag rechnet erst der Button, nie im Voraus.
+
 ## Urlaubsplaner
 
 Unter **Urlaubsplaner** (`/vacation`, Tastenkürzel `g l`) planst du Urlaub für das laufende

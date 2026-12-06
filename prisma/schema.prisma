@@ -35,6 +35,7 @@ model User {
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
+  journalEntries JournalEntry[]
   oauthCodes    OAuthCode[]
   oauthTokens   OAuthToken[]
 
@@ -151,6 +152,27 @@ model ApiToken {
 
 // Bildschirm-Aktivität vom lokalen Agenten (Mac: App, Fenstertitel, URL;
 // iPhone: App aus der Bildschirmzeit). Rohsignal, zählt nirgends als Arbeitszeit.
+// Session-Journal von Claude Code: Das Vault Cockpit schickt die Tagesdateien,
+// eine Datei (Tag + Sphäre) ersetzt ihre bisherigen Einträge vollständig.
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime @db.Date // Tag der Datei (Ende der Session)
+  sphere    String   // privat, arbeit
+  start     DateTime
+  end       DateTime
+  title     String
+  project   String?
+  summary   String   // Kontext und Stichpunkte
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date, sphere])
+  @@index([userId, start])
+  @@map("journal_entries")
+}
+
 // OAuth 2.1 für /api/mcp (claude.ai, Claude Code): öffentliche Clients per
 // dynamischer Registrierung, PKCE S256. Codes und Tokens nur als SHA-256.
 model OAuthClient {

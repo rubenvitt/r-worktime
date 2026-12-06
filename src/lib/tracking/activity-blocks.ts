@@ -29,6 +29,16 @@ export interface ActivityBlock {
   /** Meistgesehene Fenstertitel oder Hosts, absteigend */
   labels: string[];
   suggestion: HistoryEntry | null;
+  /** Claude-Sessions laut Journal, die in den Block fallen */
+  journal: JournalSnippet[];
+}
+
+export interface JournalSnippet {
+  start: string;
+  end: string;
+  title: string;
+  project: string | null;
+  summary: string;
 }
 
 const MINUTE = 60_000;
@@ -76,7 +86,7 @@ export function activityBlocks(
   spans: BlockSpan[],
   covered: Interval[],
   { gapMinutes = 5, minMinutes = 5 } = {},
-): Omit<ActivityBlock, "suggestion">[] {
+): Omit<ActivityBlock, "suggestion" | "journal">[] {
   const sorted = [...spans].sort(
     (a, b) => a.start.getTime() - b.start.getTime(),
   );
