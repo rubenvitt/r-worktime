@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import NextAuth from "next-auth";
 import { authConfig } from "@/lib/auth.config";
+import { safeCallback } from "@/lib/safe-callback";
 
 const { auth } = NextAuth(authConfig);
 
@@ -11,20 +12,33 @@ export default auth((req) => {
     req.nextUrl.pathname.startsWith("/register");
   const isPublicPage = req.nextUrl.pathname === "/";
   const isApiRoute = req.nextUrl.pathname.startsWith("/api");
+  // OAuth-Metadaten (RFC 8414, RFC 9728) sind öffentlich
+  const isWellKnown = req.nextUrl.pathname.startsWith("/.well-known/");
 
   // API Routes handhaben
-  if (isApiRoute) {
+  if (isApiRoute || isWellKnown) {
     return NextResponse.next();
   }
 
   // Wenn nicht eingeloggt und versucht geschützte Seite zu besuchen
   if (!isLoggedIn && !isAuthPage && !isPublicPage) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    // Nach dem Login zurück, etwa zur OAuth-Zustimmung
+    const login = new URL("/login", req.url);
+    login.searchParams.set(
+      "callbackUrl",
+      req.nextUrl.pathname + req.nextUrl.search,
+    );
+    return NextResponse.redirect(login);
   }
 
   // Wenn eingeloggt und versucht Auth-Seite zu besuchen
   if (isLoggedIn && isAuthPage) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
+    return NextResponse.redirect(
+      new URL(
+        safeCallback(req.nextUrl.searchParams.get("callbackUrl")),
+        req.url,
+      ),
+    );
   }
 
   return NextResponse.next();

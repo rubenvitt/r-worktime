@@ -170,12 +170,22 @@ gespeichert wird der SHA-256-Hash). Mit `Authorization: Bearer <token>`:
 
 Zeiten als ISO 8601 mit Offset (`2026-01-05T09:00:00+01:00`), Projektpfade mit ` ▸ `.
 
-Derselbe Funktionsumfang steht als MCP-Server (Streamable HTTP, nur Token) unter `/api/mcp`
-bereit, z. B. für Claude Code:
+Derselbe Funktionsumfang steht als MCP-Server (Streamable HTTP) unter `/api/mcp` bereit.
+Clients melden sich per OAuth 2.1 an (dynamische Registrierung, PKCE S256, Zustimmung im
+Browser), etwa claude.ai als Connector oder Claude Code:
 
 ```bash
-claude mcp add --transport http r-worktime https://<host>/api/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http r-worktime https://<host>/api/mcp
 ```
+
+`<host>` muss die Adresse aus `NEXTAUTH_URL` sein: Sie steht als Issuer und Ressource in den
+Metadaten unter `/.well-known/`. Access-Tokens gelten eine Stunde und nur für `/api/mcp`,
+Refresh-Tokens 30 Tage mit Rotation. Verbundene Apps lassen sich unter Einstellungen →
+Erfassung & API trennen. Ein API-Token geht weiterhin per
+`--header "Authorization: Bearer <token>"`.
+
+Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Die Anmeldung ist
+auf zehn Versuche je E-Mail-Adresse und Viertelstunde begrenzt.
 
 ### Bildschirm-Aktivität
 

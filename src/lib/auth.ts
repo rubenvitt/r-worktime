@@ -5,6 +5,10 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { authConfig } from "@/lib/auth.config";
 import { prisma } from "@/lib/prisma";
+import { rateLimit } from "@/lib/rate-limit";
+
+// Öffentlich erreichbar: höchstens 10 Fehlversuche je Adresse und Viertelstunde
+const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -16,10 +20,12 @@ export const { auth, handlers, signIn, signOut } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) {
           return null;
         }
+        const email = String(credentials.email).toLowerCase();
+        if (await loginLimit(request, `login:${email}`)) return null;
 
         const user = await prisma.user.findUnique({
           where: {

@@ -35,6 +35,8 @@ model User {
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
+  oauthCodes    OAuthCode[]
+  oauthTokens   OAuthToken[]
 
   @@index([email])
   @@map("users")
@@ -149,6 +151,67 @@ model ApiToken {
 
 // Bildschirm-Aktivität vom lokalen Agenten (Mac: App, Fenstertitel, URL;
 // iPhone: App aus der Bildschirmzeit). Rohsignal, zählt nirgends als Arbeitszeit.
+// OAuth 2.1 für /api/mcp (claude.ai, Claude Code): öffentliche Clients per
+// dynamischer Registrierung, PKCE S256. Codes und Tokens nur als SHA-256.
+model OAuthClient {
+  id           String    @id @default(cuid())
+  name         String
+  redirectUris String[]
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  codes  OAuthCode[]
+  tokens OAuthToken[]
+
+  @@index([createdAt])
+  @@map("oauth_clients")
+}
+
+model OAuthCode {
+  codeHash      String    @id
+  clientId      String
+  userId        String
+  redirectUri   String
+  codeChallenge String
+  resource      String
+  scope         String?
+  familyId      String    // Token-Familie dieses Codes, widerrufen bei Wiederverwendung
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  client OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_codes")
+}
+
+// Eine Freigabe = eine Familie. Refresh-Tokens rotieren; wer einen schon
+// rotierten Refresh-Token erneut vorlegt, widerruft die ganze Familie.
+model OAuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  kind      String    // "access" | "refresh"
+  clientId  String
+  userId    String
+  familyId  String
+  resource  String
+  scope     String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  client OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("oauth_tokens")
+}
+
 model Activity {
   id        String   @id @default(cuid())
   userId    String
