@@ -185,7 +185,8 @@ Erfassung & API trennen. Ein API-Token geht weiterhin per
 `--header "Authorization: Bearer <token>"`.
 
 Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Nach zehn falschen
-Passwörtern je E-Mail-Adresse und IP sperrt die Anmeldung für eine Viertelstunde.
+Passwörtern je E-Mail-Adresse und IP (oder 50 je Adresse) sperrt die Anmeldung für eine
+Viertelstunde.
 
 ### Bildschirm-Aktivität
 

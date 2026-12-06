@@ -113,7 +113,7 @@ export const strictRateLimit = rateLimit({
 export function clientIp(request: Request | undefined): string {
   const forwarded = request?.headers.get("x-forwarded-for");
   const last = forwarded?.split(",").at(-1)?.trim();
-  return last || request?.headers.get("x-real-ip") || "local";
+  return last || "local";
 }
 
 /** Zählt nur Fehlversuche; ein Erfolg setzt zurück. */
