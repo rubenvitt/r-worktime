@@ -22,7 +22,13 @@ const { prismaMock, txMock, invalidateCache } = vi.hoisted(() => {
   };
   const prismaMock = {
     timingIntegration: { findUnique: vi.fn(), update: vi.fn() },
-    userSettings: { findUnique: vi.fn() },
+    project: {
+      findMany: vi.fn(
+        async (_args: {
+          where: { work?: boolean };
+        }): Promise<{ path: string }[]> => [],
+      ),
+    },
     timeEntry: { findMany: vi.fn(), updateMany: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: typeof txMock) => unknown) =>
       fn(txMock),
@@ -116,6 +122,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   prismaMock.timingIntegration.findUnique.mockResolvedValue(integration());
   prismaMock.timingIntegration.update.mockResolvedValue({});
+  prismaMock.project.findMany.mockImplementation(async () => []);
   txMock.timeEntry.findMany.mockResolvedValue([]);
   prismaMock.timeEntry.findMany.mockResolvedValue([]);
   prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 1 });
@@ -311,9 +318,10 @@ describe("syncTimingForUser", () => {
   });
 
   it("nimmt die Arbeits-Wurzeln aus den Erfassungs-Einstellungen", async () => {
-    prismaMock.userSettings.findUnique.mockResolvedValue({
-      workProjectRoots: ["Workshop"],
-    });
+    prismaMock.project.findMany.mockImplementation(
+      async ({ where }: { where: { work?: boolean } }) =>
+        where.work ? [{ path: "Workshop" }] : [],
+    );
     const fetchImpl = fetchReturning([
       apiEntry(
         "1",

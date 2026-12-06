@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
       personalEntries,
       travelDays,
       absences,
+      projects,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.user.id },
@@ -55,6 +56,10 @@ export async function POST(request: NextRequest) {
       prisma.absence.findMany({
         where: { userId: session.user.id },
         orderBy: { startDate: "asc" },
+      }),
+      prisma.project.findMany({
+        where: { userId: session.user.id },
+        orderBy: { path: "asc" },
       }),
     ]);
 
@@ -98,7 +103,11 @@ export async function POST(request: NextRequest) {
       },
       userData: {
         profile: user,
-        settings: userSettings,
+        // Arbeits-Wurzeln stehen an den Projekten; so stellt der Restore sie richtig her
+        settings: userSettings && {
+          ...userSettings,
+          workProjectRoots: projects.filter((p) => p.work).map((p) => p.path),
+        },
         entries: timeEntries.map((entry) => ({
           id: entry.id,
           date: entry.date.toISOString(),
@@ -129,6 +138,17 @@ export async function POST(request: NextRequest) {
           projectPath: entry.projectPath,
           externalId: entry.externalId,
           source: entry.source,
+        })),
+        // Projektbaum; der Restore übernimmt ihn noch nicht, ältere Backups haben das Feld nicht
+        projects: projects.map((project) => ({
+          id: project.id,
+          parentId: project.parentId,
+          name: project.name,
+          path: project.path,
+          color: project.color,
+          work: project.work,
+          archivedAt: project.archivedAt?.toISOString() ?? null,
+          timingPaths: project.timingPaths,
         })),
         // Reisetag-Festlegungen; ältere Backups haben dieses Feld nicht
         travelDays: travelDays.map((day) => ({

@@ -19,7 +19,7 @@ const WORK_ROW = vi.hoisted(() => ({
 
 const mocks = vi.hoisted(() => ({
   prisma: {
-    userSettings: { findUnique: vi.fn(async () => null) },
+    project: { findMany: vi.fn(async () => []) },
     runningTimer: {
       findUnique: vi.fn(),
       delete: vi.fn(async () => ({})),

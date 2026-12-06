@@ -32,6 +32,10 @@ import {
 } from "@/services/holiday-timing.service";
 import { overtimeService } from "@/services/overtime.service";
 import {
+  aliasTimingEntry,
+  loadTimingAliases,
+} from "@/services/project.service";
+import {
   pushPendingSickEntries,
   type SickPushStats,
 } from "@/services/sick-timing.service";
@@ -229,7 +233,12 @@ async function runSync(
     };
   }
 
-  const raw = await client.listTimeEntries(range);
+  // In worktime umbenannte Projekte: Timing liefert noch den alten Pfad
+  const alias = await loadTimingAliases(userId);
+  const raw = (await client.listTimeEntries(range)).map((entry) =>
+    aliasTimingEntry(entry, alias),
+  );
+
   // Der Sync zeichnet alles auf; was Arbeit ist, sagen die Arbeits-Wurzeln von worktime
   const {
     entries,

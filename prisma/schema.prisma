@@ -32,6 +32,7 @@ model User {
   absenceSyncLogs AbsenceSyncLog[]
   vacationDrafts VacationDraft[]
   personalEntries PersonalEntry[]
+  projects      Project[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
@@ -118,6 +119,30 @@ model PersonalEntry {
   @@unique([userId, externalId])
   @@index([userId, date, startTime])
   @@map("personal_entries")
+}
+
+// Projekt im Baum. Einträge verweisen über projectPath darauf; path ist je
+// Nutzer eindeutig und wird beim Umbenennen oder Verschieben mitgezogen.
+model Project {
+  id          String    @id @default(cuid())
+  userId      String
+  parentId    String?
+  name        String
+  path        String    // alle Segmente von der Wurzel, verbunden mit " ▸ "
+  color       String?
+  work        Boolean   @default(false) // Arbeits-Wurzel: das Projekt und alles darunter ist Arbeitszeit
+  archivedAt  DateTime?
+  timingPaths String[]  @default([]) // frühere Pfade aus Timing, die nach dem Umbenennen hierher zeigen
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   Project?  @relation("ProjectTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Project[] @relation("ProjectTree")
+
+  @@unique([userId, path])
+  @@index([userId, parentId])
+  @@map("projects")
 }
 
 // Laufender Timer, höchstens einer je Nutzer; beim Stoppen wird daraus ein Eintrag

@@ -14,19 +14,18 @@ import {
   hoursBetween,
   joinDescription,
 } from "@/lib/tracking/classify";
+import { TrackingError } from "@/lib/tracking/errors";
 import { summarizeEntries } from "@/lib/tracking/summary";
 import { overtimeService } from "@/services/overtime.service";
+import {
+  getWorkRoots,
+  listProjects,
+  type ProjectInfo,
+  setWorkRoots,
+} from "@/services/project.service";
 import { pushPendingSickEntriesNow } from "@/services/sick-timing.service";
-import { getWorkRoots } from "@/services/work-roots.service";
 
-export class TrackingError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-  ) {
-    super(message);
-  }
-}
+export { TrackingError };
 
 const MAX_ENTRY_HOURS = 24;
 
@@ -131,7 +130,7 @@ function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
   };
 }
 
-export { getWorkRoots };
+export { getWorkRoots, listProjects, type ProjectInfo, setWorkRoots };
 
 function validTimes(input: { start: string; end: string }) {
   const start = new Date(input.start);
@@ -489,54 +488,6 @@ export async function startTimer(
   }
 }
 
-export interface ProjectInfo {
-  path: string;
-  kind: EntryKind;
-}
-
-/** Alle bekannten Projektpfade (aus Einträgen beider Arten) plus die Arbeits-Wurzeln. */
-export async function listProjects(userId: string): Promise<ProjectInfo[]> {
-  const where = { userId, projectPath: { not: null } };
-  const [roots, work, personal] = await Promise.all([
-    getWorkRoots(userId),
-    prisma.timeEntry.findMany({
-      where,
-      select: { projectPath: true },
-      distinct: ["projectPath"],
-    }),
-    prisma.personalEntry.findMany({
-      where,
-      select: { projectPath: true },
-      distinct: ["projectPath"],
-    }),
-  ]);
-  const paths = new Set<string>(roots);
-  for (const row of [...work, ...personal]) {
-    if (row.projectPath) paths.add(row.projectPath);
-  }
-  return [...paths]
-    .sort((a, b) => a.localeCompare(b, "de"))
-    .map((path) => ({ path, kind: classifyProjectPath(path, roots).kind }));
-}
-
 export async function summarize(userId: string, from: string, to: string) {
   return summarizeEntries(await listEntries(userId, from, to));
-}
-
-export async function setWorkRoots(
-  userId: string,
-  roots: string[],
-): Promise<string[]> {
-  const cleaned = [
-    ...new Set(roots.map((root) => joinTitleChain(splitProjectPath(root)))),
-  ].filter(Boolean);
-  if (cleaned.length === 0) {
-    throw new TrackingError("Mindestens eine Arbeits-Wurzel angeben", 400);
-  }
-  await prisma.userSettings.upsert({
-    where: { userId },
-    update: { workProjectRoots: cleaned },
-    create: { userId, workProjectRoots: cleaned },
-  });
-  return cleaned;
 }

@@ -151,10 +151,19 @@ Korrekturen ersetzt der nächste Sync oder Import dieses Tages.
 r-worktime erfasst Zeit auch selbst, ohne Timing: unter **Erfassen** (`/track`) per Timer oder
 als Nachtrag, für Arbeit und Privates.
 
-- **Arbeit oder privat** entscheidet der Projektpfad. Pfade unter einer Arbeits-Wurzel
-  (Einstellungen → Erfassung & API, Default `Work`) landen in `time_entries` und zählen für
-  Überstunden und Stundenzettel. Alles andere landet in `personal_entries` und berührt Saldo,
-  Auffüllen und Sync nicht.
+- **Projekte** bilden einen Baum (Tabelle `projects`). Einträge verweisen über ihren
+  Projektpfad (`Work ▸ Kunde A`) darauf. Umbenennen oder Verschieben zieht die Pfade aller
+  Einträge mit. Den alten Pfad merkt sich das Projekt für den Timing-Sync, damit der die
+  Umbenennung nicht zurückdreht. Pfade aus Sync, Import oder Kalender werden beim Auflisten
+  automatisch zu Projekten. API: `GET/POST /api/tracking/projects`,
+  `PATCH /api/tracking/projects/<id>` (Name, Eltern, Farbe, Archiv, Arbeit).
+- **Arbeit oder privat** entscheidet das Projekt: Ein als Arbeit markiertes Projekt ist eine
+  Arbeits-Wurzel, alles darunter ist Arbeit (ohne Markierung gilt `Work`). Arbeit landet in
+  `time_entries` und zählt für Überstunden und Stundenzettel, alles andere in
+  `personal_entries`. Ändert ein Umschalten oder Verschieben die Zuordnung bestehender
+  Einträge, kommt erst eine Vorschau (`status: "needs_confirmation"` mit Stunden); mit
+  `confirm: true` wandern die Einträge. Abwesenheiten, Feiertage und Krankmeldungen bleiben
+  dabei, wo sie sind.
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem

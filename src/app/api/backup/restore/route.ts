@@ -13,6 +13,7 @@ import {
 import { berlinDayStart } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { overtimeService } from "@/services/overtime.service";
+import { applyWorkRoots } from "@/services/project.service";
 import { EntryType } from "@/types/database";
 
 interface BackupStatistics {
@@ -185,6 +186,8 @@ export async function POST(request: NextRequest) {
             create: { userId: session.user.id, ...settings },
             update: settings,
           });
+          // Arbeit steht seit dem Projekt-Modell an den Projekten
+          await applyWorkRoots(tx, session.user.id, settings.workProjectRoots);
           results.settingsRestored = true;
         } catch (error) {
           results.errors.push(`Failed to restore settings: ${error}`);
