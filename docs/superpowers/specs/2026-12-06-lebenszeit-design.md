@@ -1,6 +1,6 @@
 # Lebenszeit in worktime
 
-Stand: 06.12.2026, Entwurf zur Freigabe.
+Stand: 06.12.2026, freigegeben.
 
 ## Ziel
 
@@ -71,14 +71,21 @@ baut auf dem Restore von Projekten und privaten Einträgen auf.
 
 Zunder ist die Quelle der Bereiche. Der Abgleich läuft in eine Richtung.
 
-**Empfehlung: Zunder schiebt.**
-- Zunder kennt worktime schon: URL und API-Token für Timer und Zielstunden.
-- worktime bekommt dafür `PUT /api/tracking/areas` mit der vollständigen Liste. Der Aufruf ist idempotent und erkennt Bereiche an `zunderAreaId`. Fehlende Bereiche werden archiviert, nicht gelöscht.
-- Zunder ruft das nach jeder Änderung an Bereichen auf, außerdem einmal beim Einrichten.
+**Entschieden: Zunder schiebt.** Zunder kennt worktime schon (URL und API-Token für Timer
+und Zielstunden). worktime hat dafür einen Endpunkt, den Zunder nach jeder Änderung an
+Bereichen aufruft, außerdem einmal beim Einrichten:
 
-**Alternative: worktime holt.**
-- worktime bräuchte dafür einen Zunder-Token.
-- Zunder bietet heute nur den vollen Sync-Snapshot an, samt aller Aufgaben.
+```http
+PUT /api/tracking/areas
+Authorization: Bearer <API-Token>
+
+{ "areas": [ { "zunderAreaId": "…", "name": "Sport", "sort": 0, "archived": false } ] }
+```
+
+- Die Liste ist immer vollständig. Der Aufruf ist idempotent und erkennt Bereiche an `zunderAreaId`.
+- Bereiche aus Zunder, die in der Liste fehlen, werden archiviert, nicht gelöscht. Lokale Bereiche ohne `zunderAreaId` bleiben unberührt.
+- Die Farbe pflegt worktime selbst, Zunder kennt keine.
+- Antwort `200` mit den gespeicherten Bereichen (`id`, `zunderAreaId`, `name`, `sort`, `archived`).
 
 **Ohne Zunder:** Bereiche lassen sich in worktime selbst anlegen. Ist Zunder verbunden,
 sind Name und Reihenfolge dort nur lesbar.
@@ -144,8 +151,8 @@ sind Name und Reihenfolge dort nur lesbar.
 
 Jede Phase ist ein eigener PR. Der Arbeitsteil wird in keiner Phase angefasst.
 
-## Offene Fragen
+## Entschieden am 06.12.2026
 
-1. Welche Bereiche sind Arbeit, also welche Wurzeln tragen `work`?
-2. Abgleich: Schiebt Zunder (Empfehlung) oder holt worktime?
-3. Zielfortschritt in worktime: Züge aus Zunder, Stunden aus worktime oder beides?
+- **Arbeit:** Welche Bereiche als Arbeit zählen, legt man über das `work`-Flag ihrer Wurzeln fest. Das geschieht einmal in den Einstellungen, nicht automatisch.
+- **Abgleich:** Zunder schiebt (siehe oben).
+- **Ziele:** worktime zeigt den Fortschritt in Zügen aus Zunder und die Ist-Stunden daneben.
