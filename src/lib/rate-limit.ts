@@ -106,14 +106,25 @@ export const strictRateLimit = rateLimit({
 });
 
 /**
- * Adresse des Aufrufers hinter Traefik: der rechte Eintrag von
- * X-Forwarded-For, den der eigene Proxy anhängt. Weiter links steht, was der
- * Client selbst mitschickt.
+ * Adresse des Aufrufers hinter eigenen Proxys: in X-Forwarded-For hängt jeder
+ * Proxy die Adresse an, von der er die Anfrage bekam. Bei TRUSTED_PROXY_HOPS
+ * Proxys (Standard 1, nur Traefik; 2 mit Cloudflare davor) steht der Aufrufer
+ * an dieser Stelle von rechts. Weiter links steht, was der Client selbst
+ * mitschickt, und das ist fälschbar.
  */
-export function clientIp(request: Request | undefined): string {
-  const forwarded = request?.headers.get("x-forwarded-for");
-  const last = forwarded?.split(",").at(-1)?.trim();
-  return last || "local";
+export function clientIp(
+  request: Request | undefined,
+  hops = proxyHops(process.env.TRUSTED_PROXY_HOPS),
+): string {
+  const parts = request?.headers.get("x-forwarded-for")?.split(",") ?? [];
+  // Weniger Einträge als Proxys: der linke ist dann der echte Aufrufer
+  const ip = parts.at(-Math.min(hops, parts.length))?.trim();
+  return ip || "local";
+}
+
+export function proxyHops(value: string | undefined): number {
+  const hops = Number(value);
+  return Number.isInteger(hops) && hops >= 1 && hops <= 5 ? hops : 1;
 }
 
 /** Zählt nur Fehlversuche; ein Erfolg setzt zurück. */
