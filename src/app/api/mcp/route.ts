@@ -1,13 +1,23 @@
 import { NextResponse } from "next/server";
+import { resourceMetadataUrl, verifyAccessToken } from "@/lib/oauth/oauth";
 import { authenticate } from "@/lib/tracking/api-auth";
 import { handleRpc } from "@/lib/tracking/mcp";
 
 // Nur mit Bearer-Token: Ein MCP-Client schickt nie das Session-Cookie,
 // und so kann keine fremde Seite den Endpunkt mit der Browser-Session ansprechen.
+// OAuth-Access-Token (claude.ai, Claude Code) oder API-Token aus den Einstellungen.
+async function caller(request: Request): Promise<string | null> {
+  const bearer = request.headers
+    .get("authorization")
+    ?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!bearer) return null;
+  return (
+    (await verifyAccessToken(bearer, request)) ?? (await authenticate(request))
+  );
+}
+
 export async function POST(request: Request) {
-  const userId = request.headers.has("authorization")
-    ? await authenticate(request)
-    : null;
+  const userId = await caller(request);
   if (!userId) {
     return NextResponse.json(
       {
@@ -15,7 +25,13 @@ export async function POST(request: Request) {
         id: null,
         error: { code: -32001, message: "Nicht angemeldet" },
       },
-      { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+      {
+        status: 401,
+        headers: {
+          // Damit findet der Client den Autorisierungsserver (RFC 9728)
+          "WWW-Authenticate": `Bearer resource_metadata="${resourceMetadataUrl(request)}"`,
+        },
+      },
     );
   }
 

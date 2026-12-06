@@ -12,6 +12,8 @@ import {
   useApiTokens,
   useCreateApiToken,
   useDeleteApiToken,
+  useDisconnectOAuth,
+  useOAuthConnections,
   useSaveWorkRoots,
   useWorkRoots,
 } from "@/components/tracking/use-tracking";
@@ -214,6 +216,64 @@ function ApiTokensPanel() {
   );
 }
 
+function OAuthConnectionsPanel() {
+  const { data: connections } = useOAuthConnections();
+  const disconnect = useDisconnectOAuth();
+
+  return (
+    <Panel aria-labelledby="oauth-title">
+      <PanelHeader title={<span id="oauth-title">Verbundene Apps</span>} />
+      <PanelBody className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Claude und andere MCP-Clients melden sich per OAuth an: In claude.ai
+          als Connector oder mit{" "}
+          <code className="font-mono text-xs">
+            claude mcp add --transport http r-worktime {"<URL>"}/api/mcp
+          </code>{" "}
+          eintragen und hier im Browser zustimmen.
+        </p>
+        {connections?.length ? (
+          <ul className="divide-y rounded-md border">
+            {connections.map((connection) => (
+              <li
+                key={connection.id}
+                className="flex items-center gap-3 px-3 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{connection.name}</p>
+                  <p className="text-[13px] text-muted-foreground">
+                    {connection.lastUsedAt
+                      ? `zuletzt genutzt ${formatTimestamp(connection.lastUsedAt)}`
+                      : "noch nicht genutzt"}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 sm:size-9"
+                  aria-label={`${connection.name} trennen`}
+                  disabled={disconnect.isPending}
+                  onClick={() =>
+                    disconnect.mutate(connection.id, {
+                      onSuccess: () => toast.success("Verbindung getrennt"),
+                      onError: (error) => toast.error(error.message),
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState className="px-0 py-2" title="Noch keine Apps verbunden" />
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
 export default function TrackingSettingsPage() {
   const { data: settings } = useWorkRoots();
 
@@ -231,6 +291,7 @@ export default function TrackingSettingsPage() {
             initial={settings.workProjectRoots}
           />
         )}
+        <OAuthConnectionsPanel />
         <ApiTokensPanel />
       </div>
     </PageContainer>
