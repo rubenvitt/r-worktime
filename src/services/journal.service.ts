@@ -1,4 +1,4 @@
-// Session-Journale: Tagesdateien vom Agenten übernehmen und je Zeitraum lesen.
+// Session-Journale: hochgeladene Tagesdateien übernehmen und je Zeitraum lesen.
 
 import { z } from "zod";
 import { berlinDayStart } from "@/lib/dates";

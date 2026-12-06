@@ -1,5 +1,19 @@
 import type { NextConfig } from "next";
 
+function csp(formAction: string): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    `form-action ${formAction}`,
+  ].join("; ");
+}
+
 const nextConfig: NextConfig = {
   // Enable standalone output for Docker
   output: "standalone",
@@ -41,21 +55,20 @@ const nextConfig: NextConfig = {
             key: "Strict-Transport-Security",
             value: "max-age=31536000; includeSubDomains",
           },
+          { key: "Content-Security-Policy", value: csp("'self'") },
+        ],
+      },
+      {
+        // Die OAuth-Zustimmung leitet per Formular zum Client weiter
+        // (claude.ai, Claude Code auf localhost); Chrome prüft form-action
+        // auch für diese Weiterleitung.
+        source: "/oauth/authorize",
+        headers: [
           {
             key: "Content-Security-Policy",
-            value: `
-              default-src 'self';
-              script-src 'self' 'unsafe-eval' 'unsafe-inline';
-              style-src 'self' 'unsafe-inline';
-              img-src 'self' data: https:;
-              font-src 'self' data:;
-              connect-src 'self';
-              frame-ancestors 'none';
-              base-uri 'self';
-              form-action 'self';
-            `
-              .replace(/\s{2,}/g, " ")
-              .trim(),
+            value: csp(
+              "'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*",
+            ),
           },
         ],
       },

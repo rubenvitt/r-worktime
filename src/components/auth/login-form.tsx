@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -27,6 +27,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { safeCallback } from "@/lib/safe-callback";
 
 const loginSchema = z.object({
   email: z.string().email("Gib eine gültige E-Mail-Adresse ein."),
@@ -46,7 +47,7 @@ export function LoginForm({
 }: {
   registrationEnabled: boolean;
 }) {
-  const router = useRouter();
+  const callbackUrl = safeCallback(useSearchParams().get("callbackUrl"));
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,8 +74,8 @@ export function LoginForm({
       if (result?.error) {
         setError("E-Mail oder Passwort stimmt nicht.");
       } else {
-        router.push("/dashboard");
-        router.refresh();
+        // Volle Navigation: Die OAuth-Zustimmung ist eine Server-Seite
+        window.location.assign(callbackUrl);
       }
     } catch (_error) {
       setError(

@@ -170,12 +170,23 @@ gespeichert wird der SHA-256-Hash). Mit `Authorization: Bearer <token>`:
 
 Zeiten als ISO 8601 mit Offset (`2026-01-05T09:00:00+01:00`), Projektpfade mit ` ▸ `.
 
-Derselbe Funktionsumfang steht als MCP-Server (Streamable HTTP, nur Token) unter `/api/mcp`
-bereit, z. B. für Claude Code:
+Derselbe Funktionsumfang steht als MCP-Server (Streamable HTTP) unter `/api/mcp` bereit.
+Clients melden sich per OAuth 2.1 an (dynamische Registrierung, PKCE S256, Zustimmung im
+Browser), etwa claude.ai als Connector oder Claude Code:
 
 ```bash
-claude mcp add --transport http r-worktime https://<host>/api/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http r-worktime https://<host>/api/mcp
 ```
+
+`<host>` muss die Adresse aus `NEXTAUTH_URL` sein: Sie steht als Issuer und Ressource in den
+Metadaten unter `/.well-known/`. Access-Tokens gelten eine Stunde und nur für `/api/mcp`,
+Refresh-Tokens 30 Tage mit Rotation. Verbundene Apps lassen sich unter Einstellungen →
+Erfassung & API trennen. Ein API-Token geht weiterhin per
+`--header "Authorization: Bearer <token>"`.
+
+Ist die Instanz öffentlich erreichbar: `REGISTRATION_ENABLED` aus lassen. Nach zehn falschen
+Passwörtern je E-Mail-Adresse und IP (oder 50 je Adresse) sperrt die Anmeldung für eine
+Viertelstunde.
 
 ### Bildschirm-Aktivität
 
@@ -187,10 +198,11 @@ und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-App
 `activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
 Arbeitszeit.
 
-Mit eingetragenem Journal-Ordner lädt der Agent auch das Session-Journal von Claude Code hoch
-(`POST /api/tracking/journal`, je Tagesdatei werden die Einträge ersetzt). „Erfassen“ zeigt die
-Sessions beim passenden Block, und der KI-Vorschlag nimmt sie als Kontext. Den Vorschlag
-rechnet erst der Button, nie im Voraus.
+Das Session-Journal von Claude Code (Tagesdateien `<sphäre>/JJJJ-MM-TT.md`) nimmt
+`POST /api/tracking/journal` mit API-Token an: `{"files": ["<Markdown>", …]}`, je Datei werden
+die Einträge des Tags ersetzt. Bei uns schickt das Vault Cockpit jede geänderte Datei.
+„Erfassen“ zeigt die Sessions beim passenden Block, und der KI-Vorschlag nimmt sie als
+Kontext. Den Vorschlag rechnet erst der Button, nie im Voraus.
 
 ## Urlaubsplaner
 

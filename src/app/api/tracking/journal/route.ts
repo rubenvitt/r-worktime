@@ -4,7 +4,7 @@ import {
   journalUploadSchema,
 } from "@/services/journal.service";
 
-/** Tagesdateien des Session-Journals vom lokalen Agenten. */
+/** Tagesdateien des Session-Journals, z. B. vom Vault Cockpit. */
 export const POST = withUser(async (userId, request) => {
   const { files } = journalUploadSchema.parse(await readJson(request));
   return { data: await importJournalFiles(userId, files), status: 201 };

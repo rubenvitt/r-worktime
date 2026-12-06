@@ -1,6 +1,6 @@
 // Session-Journale von Claude Code (Tagesdateien `<sphäre>/JJJJ-MM-TT.md`):
 // je Session eine Überschrift „### 09:00–10:30 · Titel“ mit Projekt, Kontext
-// und Stichpunkten. Der Agent lädt die Dateien hoch, der Server zerlegt sie.
+// und Stichpunkten. Ein Client (Vault Cockpit) schickt die Dateien, der Server zerlegt sie.
 
 import { berlinWallClock } from "@/lib/absence-range";
 import { isDateKey, shiftDateKey } from "@/lib/dates";

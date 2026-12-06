@@ -158,6 +158,25 @@ export function useCreateApiToken() {
   );
 }
 
+export interface OAuthConnectionView {
+  id: string;
+  name: string;
+  lastUsedAt: string | null;
+}
+
+export function useOAuthConnections() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "oauth"],
+    queryFn: () => request<OAuthConnectionView[]>("/api/oauth/connections"),
+  });
+}
+
+export function useDisconnectOAuth() {
+  return useTrackingMutation((id: string) =>
+    request(`/api/oauth/connections/${id}`, json("DELETE")),
+  );
+}
+
 export function useDeleteApiToken() {
   return useTrackingMutation((id: string) =>
     request(`/api/tracking/tokens/${id}`, json("DELETE")),
