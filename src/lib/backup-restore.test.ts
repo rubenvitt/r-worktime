@@ -5,6 +5,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import {
   absencesFromBackup,
   keepMissingSyncFields,
+  lifeAreasFromBackup,
   personalEntriesFromBackup,
   projectsFromBackup,
   resolveRestoreSource,
@@ -392,5 +393,65 @@ describe("personalEntriesFromBackup", () => {
       projectPath: null,
       externalId: null,
     });
+  });
+});
+
+describe("lifeAreasFromBackup", () => {
+  it("liefert null für ältere Backups ohne Bereiche", () => {
+    expect(lifeAreasFromBackup({ entries: [] })).toBeNull();
+  });
+
+  it("übernimmt gültige Bereiche und verwirft kaputte", () => {
+    expect(
+      lifeAreasFromBackup({
+        lifeAreas: [
+          {
+            id: "a1",
+            name: " Sport ",
+            color: "#f00",
+            sort: 2,
+            zunderAreaId: "z1",
+            archivedAt: null,
+          },
+          { id: "a2", name: "Lokal", sort: "x", archivedAt: "kaputt" },
+          { id: "", name: "ohne ID" },
+          { id: "a3", name: "" },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "a1",
+        name: "Sport",
+        color: "#f00",
+        sort: 2,
+        zunderAreaId: "z1",
+        archivedAt: null,
+      },
+      {
+        id: "a2",
+        name: "Lokal",
+        color: null,
+        sort: 0,
+        zunderAreaId: null,
+        archivedAt: null,
+      },
+    ]);
+  });
+});
+
+describe("projectsFromBackup mit Bereichen", () => {
+  it("übernimmt areaId nur an Wurzeln und nur, wenn das Feld da ist", () => {
+    const projects = projectsFromBackup({
+      projects: [
+        { path: "Sport", areaId: "a1" },
+        { path: "Sport ▸ Laufen", areaId: "a1" },
+        { path: "Alt" },
+      ],
+    });
+    expect(projects?.map((p) => [p.path, p.areaId])).toEqual([
+      ["Alt", undefined],
+      ["Sport", "a1"],
+      ["Sport ▸ Laufen", null],
+    ]);
   });
 });

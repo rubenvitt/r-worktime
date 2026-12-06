@@ -74,6 +74,7 @@ interface BackupPreview {
     absences?: number;
     projects?: number;
     personalEntries?: number;
+    lifeAreas?: number;
     dateRange: { from: string; to: string } | null;
     entryTypes: Record<string, number>;
     warnings: string[];
@@ -497,6 +498,10 @@ export function BackupManager() {
                     <div>
                       <strong>Private Einträge:</strong>{" "}
                       {backupPreview.preview.personalEntries ?? 0}
+                    </div>
+                    <div>
+                      <strong>Lebensbereiche:</strong>{" "}
+                      {backupPreview.preview.lifeAreas ?? 0}
                     </div>
                   </div>
 

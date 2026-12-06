@@ -42,7 +42,12 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { formatHours } from "@/lib/format";
 import { PROJECT_PATH_SEPARATOR } from "@/lib/timing/project-path";
-import { type PickerProject, treeRows } from "@/lib/tracking/project-tree";
+import {
+  areaSections,
+  type PickerArea,
+  type PickerProject,
+  treeRows,
+} from "@/lib/tracking/project-tree";
 import { cn } from "@/lib/utils";
 import type {
   ReclassifyPreview,
@@ -51,6 +56,7 @@ import type {
 import { ProjectDot } from "./project-picker";
 import {
   type ProjectUpdateInput,
+  useAreas,
   useCreateProject,
   useProjects,
   useUpdateProject,
@@ -71,6 +77,7 @@ const COLORS = [
 
 /** Radix Select erlaubt keinen leeren Wert */
 const NO_PARENT = "__root__";
+const NO_AREA = "__none__";
 
 function previewText(preview: ReclassifyPreview): string {
   const part = (bucket: ReclassifyPreview["toWork"], target: string) =>
@@ -153,11 +160,13 @@ type EditTarget =
 function ProjectDialog({
   target,
   projects,
+  areas,
   onClose,
   change,
 }: {
   target: EditTarget;
   projects: PickerProject[];
+  areas: PickerArea[];
   onClose: () => void;
   change: ReturnType<typeof useProjectChange>;
 }) {
@@ -172,6 +181,11 @@ function ProjectDialog({
         : null,
   );
   const [color, setColor] = useState<string | null>(editing?.color ?? null);
+  const [areaId, setAreaId] = useState<string | null>(editing?.areaId ?? null);
+  // Archivierte Bereiche nur, wenn das Projekt schon dort liegt
+  const areaOptions = areas.filter(
+    (area) => !area.archived || area.id === editing?.areaId,
+  );
 
   // Nicht unter sich selbst oder die eigenen Unterprojekte
   const parents = treeRows(projects).filter(
@@ -192,12 +206,17 @@ function ProjectDialog({
           ...(name.trim() !== editing.name && { name }),
           ...(parentId !== editing.parentId && { parentId }),
           ...(color !== editing.color && { color }),
+          // Wird ein Unterprojekt zur Wurzel, behält es den geerbten Bereich
+          ...(parentId === null &&
+            (editing.parentId !== null || areaId !== editing.areaId) && {
+              areaId,
+            }),
         },
         onClose,
       );
     } else {
       create.mutate(
-        { name, parentId, color },
+        { name, parentId, color, ...(parentId === null && { areaId }) },
         {
           onSuccess: (project) => {
             toast.success(`Projekt „${project.name}“ angelegt`);
@@ -255,6 +274,30 @@ function ProjectDialog({
               </SelectContent>
             </Select>
           </div>
+          {parentId === null && areaOptions.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="project-area">Lebensbereich</Label>
+              <Select
+                value={areaId ?? NO_AREA}
+                onValueChange={(value) =>
+                  setAreaId(value === NO_AREA ? null : value)
+                }
+              >
+                <SelectTrigger id="project-area" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_AREA}>Ohne Bereich</SelectItem>
+                  {areaOptions.map((area) => (
+                    <SelectItem key={area.id} value={area.id}>
+                      {area.name}
+                      {area.archived && " (archiviert)"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Farbe</legend>
             <div className="flex flex-wrap gap-1.5">
@@ -310,11 +353,14 @@ export function ProjectsPanel() {
   const { data: projects = [], isPending } = useProjects({
     includeArchived: true,
   });
+  const { data: areas = [] } = useAreas({ includeArchived: true });
   const change = useProjectChange();
   const [target, setTarget] = useState<EditTarget | null>(null);
-  const rows = treeRows(projects).filter(
-    ({ project }) => showArchived || !project.archived,
-  );
+  const visible = projects.filter((p) => showArchived || !p.archived);
+  const sections =
+    areas.length > 0
+      ? areaSections(visible, areas)
+      : [{ area: null, rows: treeRows(visible) }];
   const byId = new Map(projects.map((p) => [p.id, p]));
 
   return (
@@ -337,94 +383,113 @@ export function ProjectsPanel() {
         <p className="max-w-prose text-[13px] text-muted-foreground">
           Ein als Arbeit markiertes Projekt zählt mit allen Unterprojekten als
           Arbeitszeit und für den Saldo; alles andere ist private Zeit. Wandern
-          dadurch bestehende Einträge, fragt worktime vorher nach.
+          dadurch bestehende Einträge, fragt worktime vorher nach. Den
+          Lebensbereich setzt du unter „Bearbeiten“ an obersten Projekten.
         </p>
         {isPending ? (
           <p className="text-sm text-muted-foreground">Lädt …</p>
         ) : (
-          <ul className="divide-y rounded-md border">
-            {rows.map(({ project, depth }) => {
-              // Nächstes Projekt darüber, das als Arbeit markiert ist
-              let root = project.parentId
-                ? byId.get(project.parentId)
-                : undefined;
-              while (root && !root.work) {
-                root = root.parentId ? byId.get(root.parentId) : undefined;
-              }
-              return (
-                <li
-                  key={project.id}
-                  className={cn(
-                    "flex min-h-11 items-center gap-2 px-3 py-1.5 text-sm",
-                    project.archived && "text-muted-foreground",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{ width: `${depth * 1.25}rem` }}
-                    className="shrink-0"
-                  />
-                  <ProjectDot color={project.color} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {project.name}
-                    {project.archived && " (archiviert)"}
-                  </span>
-                  {root ? (
-                    <span className="text-[12px] text-muted-foreground">
-                      Arbeit über {root.name}
-                    </span>
-                  ) : (
-                    <Switch
-                      checked={project.work}
-                      disabled={change.isPending}
-                      aria-label={`${project.name} ist Arbeit`}
-                      onCheckedChange={(work) =>
-                        change.send({ id: project.id, work })
-                      }
-                    />
-                  )}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-11 sm:size-8"
-                        aria-label={`Aktionen für ${project.name}`}
-                      >
-                        <MoreHorizontal aria-hidden="true" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() => setTarget({ mode: "edit", project })}
-                      >
-                        Bearbeiten …
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          setTarget({ mode: "create", parent: project })
-                        }
-                      >
-                        Unterprojekt anlegen …
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          change.send({
-                            id: project.id,
-                            archived: !project.archived,
-                          })
-                        }
-                      >
-                        {project.archived ? "Wiederherstellen" : "Archivieren"}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </li>
-              );
-            })}
-          </ul>
+          sections.map(({ area, rows }) => (
+            <section
+              key={area?.id ?? "none"}
+              aria-label={area?.name ?? "Ohne Bereich"}
+              className="space-y-1.5"
+            >
+              {areas.length > 0 && (
+                <h3 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">
+                  {area ? area.name : "Ohne Bereich"}
+                  {area?.archived && " (archiviert)"}
+                </h3>
+              )}
+              <ul className="divide-y rounded-md border">
+                {rows.map(({ project, depth }) => {
+                  // Nächstes Projekt darüber, das als Arbeit markiert ist
+                  let root = project.parentId
+                    ? byId.get(project.parentId)
+                    : undefined;
+                  while (root && !root.work) {
+                    root = root.parentId ? byId.get(root.parentId) : undefined;
+                  }
+                  return (
+                    <li
+                      key={project.id}
+                      className={cn(
+                        "flex min-h-11 items-center gap-2 px-3 py-1.5 text-sm",
+                        project.archived && "text-muted-foreground",
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{ width: `${depth * 1.25}rem` }}
+                        className="shrink-0"
+                      />
+                      <ProjectDot color={project.color} />
+                      <span className="min-w-0 flex-1 truncate">
+                        {project.name}
+                        {project.archived && " (archiviert)"}
+                      </span>
+                      {root ? (
+                        <span className="text-[12px] text-muted-foreground">
+                          Arbeit über {root.name}
+                        </span>
+                      ) : (
+                        <Switch
+                          checked={project.work}
+                          disabled={change.isPending}
+                          aria-label={`${project.name} ist Arbeit`}
+                          onCheckedChange={(work) =>
+                            change.send({ id: project.id, work })
+                          }
+                        />
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-11 sm:size-8"
+                            aria-label={`Aktionen für ${project.name}`}
+                          >
+                            <MoreHorizontal aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setTarget({ mode: "edit", project })
+                            }
+                          >
+                            Bearbeiten …
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setTarget({ mode: "create", parent: project })
+                            }
+                          >
+                            Unterprojekt anlegen …
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              change.send({
+                                id: project.id,
+                                archived: !project.archived,
+                              })
+                            }
+                          >
+                            {project.archived
+                              ? "Wiederherstellen"
+                              : "Archivieren"}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))
         )}
         <div className="flex items-center gap-2">
           <Switch
@@ -441,6 +506,7 @@ export function ProjectsPanel() {
         <ProjectDialog
           target={target}
           projects={projects.filter((p) => !p.archived)}
+          areas={areas}
           onClose={() => setTarget(null)}
           change={change}
         />

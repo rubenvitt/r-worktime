@@ -277,6 +277,8 @@ export interface RestoredProject {
   /** ISO-Zeitstempel */
   archivedAt: string | null;
   timingPaths: string[];
+  /** Bereich (ID im Backup), nur an Wurzeln; undefined = älteres Backup ohne Bereiche */
+  areaId?: string | null;
 }
 
 function normalizedPath(value: unknown): string {
@@ -323,6 +325,9 @@ export function projectsFromBackup(
       timingPaths: Array.isArray(row.timingPaths)
         ? [...new Set(row.timingPaths.map(normalizedPath).filter(Boolean))]
         : [],
+      ...("areaId" in row && {
+        areaId: segments.length === 1 ? optionalString(row.areaId) : null,
+      }),
     });
   }
   return [...byPath.values()].sort(
@@ -395,6 +400,51 @@ export function personalEntriesFromBackup(
       source: (Object.values(EntrySource) as unknown[]).includes(row.source)
         ? (row.source as EntrySource)
         : EntrySource.MANUAL,
+    });
+  }
+  return result;
+}
+
+export interface RestoredLifeArea {
+  /** ID im Backup; Projekte verweisen über areaId darauf */
+  id: string;
+  name: string;
+  color: string | null;
+  sort: number;
+  zunderAreaId: string | null;
+  /** ISO-Zeitstempel */
+  archivedAt: string | null;
+}
+
+/**
+ * Lebensbereiche aus `userData` eines Backups. Ältere Backups kennen
+ * `lifeAreas` nicht → null. Zeilen ohne ID oder Namen fallen weg.
+ */
+export function lifeAreasFromBackup(
+  userData: unknown,
+): RestoredLifeArea[] | null {
+  if (!userData || typeof userData !== "object") return null;
+  const raw = (userData as Record<string, unknown>).lifeAreas;
+  if (!Array.isArray(raw)) return null;
+
+  const result: RestoredLifeArea[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const id = optionalString(row.id);
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    if (!id || !name) continue;
+    const archivedAt = optionalString(row.archivedAt);
+    result.push({
+      id,
+      name: name.slice(0, 200),
+      color: optionalString(row.color),
+      sort: Number.isInteger(row.sort) ? (row.sort as number) : 0,
+      zunderAreaId: optionalString(row.zunderAreaId),
+      archivedAt:
+        archivedAt && !Number.isNaN(new Date(archivedAt).getTime())
+          ? archivedAt
+          : null,
     });
   }
   return result;

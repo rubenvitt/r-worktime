@@ -189,12 +189,13 @@ export async function listProjects(
   // Ohne markierte Wurzel den Standard "Work" anlegen, damit Liste und Schalter stimmen
   await workRootsIn(prisma, userId);
 
-  const [projects, roots] = await Promise.all([
+  const [projects, roots, areas] = await Promise.all([
     prisma.project.findMany({
       where: { userId, ...(includeArchived ? {} : { archivedAt: null }) },
       orderBy: { path: "asc" },
     }),
     getWorkRoots(userId),
+    rootAreas(prisma, userId),
   ]);
   return projects
     .sort((a, b) => a.path.localeCompare(b.path, "de"))
@@ -208,14 +209,45 @@ export async function listProjects(
       color: project.color,
       archived: project.archivedAt !== null,
       lastUsedAt: lastUsed.get(project.path)?.toISOString() ?? null,
+      areaId: areas.get(rootPath(project.path)) ?? null,
     }));
+}
+
+function rootPath(path: string): string {
+  return path.split(PROJECT_PATH_SEPARATOR)[0];
+}
+
+/** Lebensbereich je Wurzelpfad, archivierte Wurzeln eingeschlossen */
+async function rootAreas(db: Db, userId: string): Promise<Map<string, string>> {
+  const rows = await db.project.findMany({
+    where: { userId, parentId: null, areaId: { not: null } },
+    select: { path: true, areaId: true },
+  });
+  return new Map(rows.map((row) => [row.path, row.areaId as string]));
 }
 
 export async function createProject(
   userId: string,
-  input: { name: string; parentId?: string | null; color?: string | null },
+  input: {
+    name: string;
+    parentId?: string | null;
+    color?: string | null;
+    areaId?: string | null;
+  },
 ): Promise<ProjectInfo> {
   const name = validName(input.name);
+  if (input.areaId && input.parentId) {
+    throw new TrackingError(
+      "Nur oberste Projekte haben einen Lebensbereich",
+      400,
+    );
+  }
+  if (
+    input.areaId &&
+    !(await prisma.lifeArea.findFirst({ where: { id: input.areaId, userId } }))
+  ) {
+    throw new TrackingError("Lebensbereich nicht gefunden", 404);
+  }
   const parent = input.parentId
     ? await prisma.project.findFirst({
         where: { id: input.parentId, userId },
@@ -236,7 +268,11 @@ export async function createProject(
   const project = existing
     ? await prisma.project.update({
         where: { id: existing.id },
-        data: { archivedAt: null, color: input.color ?? existing.color },
+        data: {
+          archivedAt: null,
+          color: input.color ?? existing.color,
+          areaId: input.areaId !== undefined ? input.areaId : existing.areaId,
+        },
       })
     : await prisma.project.create({
         data: {
@@ -245,12 +281,18 @@ export async function createProject(
           path,
           parentId: parent?.id ?? null,
           color: input.color ?? null,
+          areaId: input.areaId ?? null,
         },
       });
-  return toInfo(project, await getWorkRoots(userId));
+  const areas = await rootAreas(prisma, userId);
+  return toInfo(project, await getWorkRoots(userId), areas);
 }
 
-function toInfo(project: Project, roots: string[]): ProjectInfo {
+function toInfo(
+  project: Project,
+  roots: string[],
+  areas: Map<string, string>,
+): ProjectInfo {
   return {
     id: project.id,
     parentId: project.parentId,
@@ -261,6 +303,9 @@ function toInfo(project: Project, roots: string[]): ProjectInfo {
     color: project.color,
     archived: project.archivedAt !== null,
     lastUsedAt: null,
+    areaId:
+      (project.parentId ? areas.get(rootPath(project.path)) : project.areaId) ??
+      null,
   };
 }
 
@@ -270,6 +315,8 @@ export interface ProjectPatch {
   color?: string | null;
   archived?: boolean;
   work?: boolean;
+  /** Lebensbereich; nur an obersten Projekten */
+  areaId?: string | null;
 }
 
 export interface ReclassifyPreview {
@@ -320,6 +367,23 @@ export async function updateProject(
         }
         parentId = parent.id;
       }
+    }
+    // Nur Wurzeln tragen einen Bereich; wer unter ein Projekt wandert, erbt
+    let areaId = parentId ? null : project.areaId;
+    if (patch.areaId !== undefined) {
+      if (parentId && patch.areaId !== null) {
+        throw new TrackingError(
+          "Nur oberste Projekte haben einen Lebensbereich",
+          400,
+        );
+      }
+      if (
+        patch.areaId !== null &&
+        !(await tx.lifeArea.findFirst({ where: { id: patch.areaId, userId } }))
+      ) {
+        throw new TrackingError("Lebensbereich nicht gefunden", 404);
+      }
+      areaId = patch.areaId;
     }
     if (name !== project.name || parentId !== project.parentId) {
       const parentPath = parentId
@@ -418,6 +482,7 @@ export async function updateProject(
         name,
         parentId,
         work,
+        areaId,
         ...(patch.color !== undefined && { color: patch.color }),
         ...(patch.archived !== undefined && {
           archivedAt: patch.archived
@@ -432,7 +497,7 @@ export async function updateProject(
     }
     return {
       status: "updated" as const,
-      project: toInfo(updated, rootsAfter),
+      project: toInfo(updated, rootsAfter, await rootAreas(tx, userId)),
       moved: preview,
     };
   });

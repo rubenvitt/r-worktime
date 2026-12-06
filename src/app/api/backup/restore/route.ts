@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import {
   absencesFromBackup,
   keepMissingSyncFields,
+  lifeAreasFromBackup,
   personalEntriesFromBackup,
   projectsFromBackup,
   type RestoredAbsence,
@@ -73,6 +74,8 @@ interface BackupData {
     absences?: unknown[];
     /** Projektbaum; fehlt in älteren Backups */
     projects?: unknown[];
+    /** Lebensbereiche; fehlt in älteren Backups */
+    lifeAreas?: unknown[];
     /** Private Zeit; fehlt in älteren Backups */
     personalEntries?: unknown[];
   };
@@ -149,6 +152,7 @@ export async function POST(request: NextRequest) {
       absencesSkipped: 0,
       projectsRestored: 0,
       projectsSkipped: 0,
+      lifeAreasRestored: 0,
       personalEntriesCreated: 0,
       personalEntriesUpdated: 0,
       personalEntriesSkipped: 0,
@@ -160,6 +164,7 @@ export async function POST(request: NextRequest) {
     const absences = absencesFromBackup(backupData.userData);
     // null = Backup ohne Projekte bzw. private Zeit (älteres Format) → nichts anfassen
     const projects = projectsFromBackup(backupData.userData);
+    const lifeAreas = lifeAreasFromBackup(backupData.userData);
     const personalEntries = personalEntriesFromBackup(backupData.userData);
 
     // Start transaction
@@ -173,6 +178,20 @@ export async function POST(request: NextRequest) {
               select: { path: true },
             })
           ).map((project) => project.path);
+      // Ersetzen löscht die Projekte; ältere Backups ohne Bereiche sollen
+      // die bisherigen Zuordnungen der Wurzeln dabei nicht verlieren
+      const previousAreas = new Map(
+        (
+          await tx.project.findMany({
+            where: {
+              userId: session.user.id,
+              parentId: null,
+              areaId: { not: null },
+            },
+            select: { path: true, areaId: true },
+          })
+        ).map((project) => [project.path, project.areaId]),
+      );
 
       // Clear existing data if requested
       if (replaceExisting) {
@@ -230,6 +249,48 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Bereiche vor den Projekten: alte IDs → neue. Aus Zunder über
+      // zunderAreaId, lokale über den Namen; nichts wird gelöscht, Zunder
+      // schickt seine Liste ohnehin neu.
+      const restoredAreaIds = new Map<string, string>();
+      for (const area of lifeAreas ?? []) {
+        try {
+          const data = {
+            name: area.name,
+            color: area.color,
+            sort: area.sort,
+            archivedAt: area.archivedAt ? new Date(area.archivedAt) : null,
+          };
+          const existing = await tx.lifeArea.findFirst({
+            where: {
+              userId: session.user.id,
+              ...(area.zunderAreaId
+                ? { zunderAreaId: area.zunderAreaId }
+                : { zunderAreaId: null, name: area.name }),
+            },
+            select: { id: true },
+          });
+          const saved = existing
+            ? await tx.lifeArea.update({
+                where: { id: existing.id },
+                data,
+                select: { id: true },
+              })
+            : await tx.lifeArea.create({
+                data: {
+                  ...data,
+                  userId: session.user.id,
+                  zunderAreaId: area.zunderAreaId,
+                },
+                select: { id: true },
+              });
+          restoredAreaIds.set(area.id, saved.id);
+          results.lifeAreasRestored++;
+        } catch (error) {
+          results.errors.push(`Failed to restore life area: ${error}`);
+        }
+      }
+
       // Projekte nach den Settings, damit ihre Arbeit-Flags gelten. Abgleich
       // über den Pfad; ensureProjects legt Pfade samt Eltern an, die Backup-IDs
       // bleiben außen vor.
@@ -253,6 +314,13 @@ export async function POST(request: NextRequest) {
                   ? new Date(project.archivedAt)
                   : null,
                 timingPaths: project.timingPaths,
+                // Älteres Backup ohne Bereiche: bisherige Zuordnung behalten
+                areaId:
+                  project.areaId === undefined
+                    ? (previousAreas.get(project.path) ?? null)
+                    : project.areaId
+                      ? (restoredAreaIds.get(project.areaId) ?? null)
+                      : null,
               },
             });
             results.projectsRestored++;
@@ -652,6 +720,7 @@ export async function PUT(request: NextRequest) {
         travelDays: travelDaysFromBackup(backupData.userData)?.length ?? 0,
         absences: absencesFromBackup(backupData.userData)?.length ?? 0,
         projects: projectsFromBackup(backupData.userData)?.length ?? 0,
+        lifeAreas: lifeAreasFromBackup(backupData.userData)?.length ?? 0,
         personalEntries:
           personalEntriesFromBackup(backupData.userData)?.length ?? 0,
         dateRange,
