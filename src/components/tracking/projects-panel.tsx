@@ -160,12 +160,16 @@ type EditTarget =
 function ProjectDialog({
   target,
   projects,
+  allProjects,
   areas,
   onClose,
   change,
 }: {
   target: EditTarget;
+  /** Wählbare Eltern: ohne archivierte */
   projects: PickerProject[];
+  /** Mit archivierten: auch ein archivierter Elternteil vererbt seinen Bereich */
+  allProjects: PickerProject[];
   areas: PickerArea[];
   onClose: () => void;
   change: ReturnType<typeof useProjectChange>;
@@ -181,10 +185,16 @@ function ProjectDialog({
         : null,
   );
   const [color, setColor] = useState<string | null>(editing?.color ?? null);
-  const [areaId, setAreaId] = useState<string | null>(editing?.areaId ?? null);
+  // Nur der eigene Bereich: null heißt erben, nie den geerbten festschreiben
+  const [areaId, setAreaId] = useState<string | null>(
+    editing?.ownAreaId ?? null,
+  );
   // Archivierte Bereiche nur, wenn das Projekt schon dort liegt
   const areaOptions = areas.filter(
-    (area) => !area.archived || area.id === editing?.areaId,
+    (area) => !area.archived || area.id === editing?.ownAreaId,
+  );
+  const inheritedArea = areas.find(
+    (area) => area.id === allProjects.find((p) => p.id === parentId)?.areaId,
   );
 
   // Nicht unter sich selbst oder die eigenen Unterprojekte
@@ -206,17 +216,13 @@ function ProjectDialog({
           ...(name.trim() !== editing.name && { name }),
           ...(parentId !== editing.parentId && { parentId }),
           ...(color !== editing.color && { color }),
-          // Wird ein Unterprojekt zur Wurzel, behält es den geerbten Bereich
-          ...(parentId === null &&
-            (editing.parentId !== null || areaId !== editing.areaId) && {
-              areaId,
-            }),
+          ...(areaId !== editing.ownAreaId && { areaId }),
         },
         onClose,
       );
     } else {
       create.mutate(
-        { name, parentId, color, ...(parentId === null && { areaId }) },
+        { name, parentId, color, areaId },
         {
           onSuccess: (project) => {
             toast.success(`Projekt „${project.name}“ angelegt`);
@@ -274,7 +280,7 @@ function ProjectDialog({
               </SelectContent>
             </Select>
           </div>
-          {parentId === null && areaOptions.length > 0 && (
+          {areaOptions.length > 0 && (
             <div className="space-y-2">
               <Label htmlFor="project-area">Lebensbereich</Label>
               <Select
@@ -287,7 +293,11 @@ function ProjectDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_AREA}>Ohne Bereich</SelectItem>
+                  <SelectItem value={NO_AREA}>
+                    {inheritedArea
+                      ? `Wie darüber: ${inheritedArea.name}`
+                      : "Ohne Bereich"}
+                  </SelectItem>
                   {areaOptions.map((area) => (
                     <SelectItem key={area.id} value={area.id}>
                       {area.name}
@@ -384,7 +394,8 @@ export function ProjectsPanel() {
           Ein als Arbeit markiertes Projekt zählt mit allen Unterprojekten als
           Arbeitszeit und für den Saldo; alles andere ist private Zeit. Wandern
           dadurch bestehende Einträge, fragt worktime vorher nach. Den
-          Lebensbereich setzt du unter „Bearbeiten“ an obersten Projekten.
+          Lebensbereich setzt du unter „Bearbeiten“, auf jeder Ebene;
+          Unterprojekte ohne eigenen Bereich erben ihn.
         </p>
         {isPending ? (
           <p className="text-sm text-muted-foreground">Lädt …</p>
@@ -425,6 +436,12 @@ export function ProjectsPanel() {
                       />
                       <ProjectDot color={project.color} />
                       <span className="min-w-0 flex-1 truncate">
+                        {/* Oben im Abschnitt, aber mit Elternprojekt: Pfad davor zeigen */}
+                        {depth === 0 && project.parentId ? (
+                          <span className="text-muted-foreground">
+                            {project.path.slice(0, -project.name.length)}
+                          </span>
+                        ) : null}
                         {project.name}
                         {project.archived && " (archiviert)"}
                       </span>
@@ -506,6 +523,7 @@ export function ProjectsPanel() {
         <ProjectDialog
           target={target}
           projects={projects.filter((p) => !p.archived)}
+          allProjects={projects}
           areas={areas}
           onClose={() => setTarget(null)}
           change={change}
