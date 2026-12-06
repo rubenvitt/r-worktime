@@ -22,7 +22,7 @@ import {
   joinDescription,
 } from "@/lib/tracking/classify";
 import { TrackingError } from "@/lib/tracking/errors";
-import type { PickerProject } from "@/lib/tracking/project-tree";
+import { areaOfPath, type PickerProject } from "@/lib/tracking/project-tree";
 import { overtimeService } from "@/services/overtime.service";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -195,7 +195,7 @@ export async function listProjects(
       orderBy: { path: "asc" },
     }),
     getWorkRoots(userId),
-    rootAreas(prisma, userId),
+    projectAreas(prisma, userId),
   ]);
   return projects
     .sort((a, b) => a.path.localeCompare(b.path, "de"))
@@ -209,21 +209,18 @@ export async function listProjects(
       color: project.color,
       archived: project.archivedAt !== null,
       lastUsedAt: lastUsed.get(project.path)?.toISOString() ?? null,
-      areaId: areas.get(rootPath(project.path)) ?? null,
+      areaId: areaOfPath(project.path, areas),
+      ownAreaId: project.areaId,
     }));
 }
 
-export function rootPath(path: string): string {
-  return path.split(PROJECT_PATH_SEPARATOR)[0];
-}
-
-/** Lebensbereich je Wurzelpfad, archivierte Wurzeln eingeschlossen */
-export async function rootAreas(
+/** Eigener Lebensbereich je Projektpfad, archivierte Projekte eingeschlossen; auflösen mit areaOfPath */
+export async function projectAreas(
   db: Db,
   userId: string,
 ): Promise<Map<string, string>> {
   const rows = await db.project.findMany({
-    where: { userId, parentId: null, areaId: { not: null } },
+    where: { userId, areaId: { not: null } },
     select: { path: true, areaId: true },
   });
   return new Map(rows.map((row) => [row.path, row.areaId as string]));
@@ -239,12 +236,6 @@ export async function createProject(
   },
 ): Promise<ProjectInfo> {
   const name = validName(input.name);
-  if (input.areaId && input.parentId) {
-    throw new TrackingError(
-      "Nur oberste Projekte haben einen Lebensbereich",
-      400,
-    );
-  }
   if (
     input.areaId &&
     !(await prisma.lifeArea.findFirst({ where: { id: input.areaId, userId } }))
@@ -287,7 +278,7 @@ export async function createProject(
           areaId: input.areaId ?? null,
         },
       });
-  const areas = await rootAreas(prisma, userId);
+  const areas = await projectAreas(prisma, userId);
   return toInfo(project, await getWorkRoots(userId), areas);
 }
 
@@ -306,9 +297,8 @@ function toInfo(
     color: project.color,
     archived: project.archivedAt !== null,
     lastUsedAt: null,
-    areaId:
-      (project.parentId ? areas.get(rootPath(project.path)) : project.areaId) ??
-      null,
+    areaId: areaOfPath(project.path, areas),
+    ownAreaId: project.areaId,
   };
 }
 
@@ -371,15 +361,9 @@ export async function updateProject(
         parentId = parent.id;
       }
     }
-    // Nur Wurzeln tragen einen Bereich; wer unter ein Projekt wandert, erbt
-    let areaId = parentId ? null : project.areaId;
+    // Der eigene Bereich wandert mit; ohne eigenen erbt das Projekt am neuen Ort
+    let areaId = project.areaId;
     if (patch.areaId !== undefined) {
-      if (parentId && patch.areaId !== null) {
-        throw new TrackingError(
-          "Nur oberste Projekte haben einen Lebensbereich",
-          400,
-        );
-      }
       if (
         patch.areaId !== null &&
         !(await tx.lifeArea.findFirst({ where: { id: patch.areaId, userId } }))
@@ -500,7 +484,7 @@ export async function updateProject(
     }
     return {
       status: "updated" as const,
-      project: toInfo(updated, rootsAfter, await rootAreas(tx, userId)),
+      project: toInfo(updated, rootsAfter, await projectAreas(tx, userId)),
       moved: preview,
     };
   });

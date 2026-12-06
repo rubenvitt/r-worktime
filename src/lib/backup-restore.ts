@@ -325,9 +325,7 @@ export function projectsFromBackup(
       timingPaths: Array.isArray(row.timingPaths)
         ? [...new Set(row.timingPaths.map(normalizedPath).filter(Boolean))]
         : [],
-      ...("areaId" in row && {
-        areaId: segments.length === 1 ? optionalString(row.areaId) : null,
-      }),
+      ...("areaId" in row && { areaId: optionalString(row.areaId) }),
     });
   }
   return [...byPath.values()].sort(

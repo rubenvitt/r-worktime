@@ -44,8 +44,9 @@ Neue Tabelle `life_areas`:
 | `zunderAreaId` | ID des Bereichs in Zunder, eindeutig je Nutzer, leer bei lokalen Bereichen |
 | `archivedAt` | Archivierte Bereiche bleiben für alte Einträge sichtbar |
 
-`projects.areaId` (optional) wird nur an Wurzelprojekten gesetzt. Unterprojekte gehören zum
-Bereich ihrer Wurzel.
+`projects.areaId` (optional) lässt sich auf jeder Ebene setzen. Ein Projekt ohne eigenen Bereich
+gehört zum Bereich des nächsten Vorfahren, der einen hat. So kann `Work` ohne Bereich bleiben,
+während `Work ▸ Arbeitgeber` und `Work ▸ Beratung` verschiedenen Bereichen angehören.
 
 **Der Bereich ist ein Merkmal, kein Pfadteil.**
 - Bestehende Pfade wie `Work ▸ Firma ▸ …` bleiben unverändert.
@@ -55,11 +56,11 @@ Bereich ihrer Wurzel.
 ### Arbeit
 
 Arbeit bleibt das `work`-Flag an Projekten. Ein Bereich gilt in der Anzeige als
-Arbeitsbereich, wenn alle seine Wurzeln Arbeit sind. worktime schließt das nie aus dem Namen.
+Arbeitsbereich, wenn alle seine Projekte Arbeit sind. worktime schließt das nie aus dem Namen.
 
 ### Ohne Bereich
 
-Wurzeln ohne Bereich erscheinen gesammelt unter „Ohne Bereich“. Die Zahl dort ist ein Hinweis
+Projekte ohne Bereich (auch geerbt) erscheinen gesammelt unter „Ohne Bereich“. Die Zahl dort ist ein Hinweis
 zum Zuordnen, kein Fehler.
 
 ### Backup
@@ -115,7 +116,7 @@ sind Name und Reihenfolge dort nur lesbar.
 - Der Projekt-Picker gruppiert nach Bereich. „Neu anlegen“ ganz oben im Baum fragt nach dem Bereich.
 
 **Einstellungen**
-- Die Projektverwaltung zeigt den Bereich je Wurzel und lässt ihn per Auswahl setzen.
+- Die Projektverwaltung zeigt den Bereich je Projekt und lässt ihn auf jeder Ebene setzen oder erben.
 
 ## Erfassung
 
@@ -134,7 +135,7 @@ sind Name und Reihenfolge dort nur lesbar.
 1. **Bereiche:**
    - Tabelle und `areaId`
    - `PUT /api/tracking/areas` und der Push aus Zunder
-   - Zuordnung der Wurzeln in den Einstellungen
+   - Zuordnung der Projekte in den Einstellungen
    - Picker nach Bereich
    - Backup
 2. **Woche und Navigation:**
@@ -153,6 +154,6 @@ Jede Phase ist ein eigener PR. Der Arbeitsteil wird in keiner Phase angefasst.
 
 ## Entschieden am 06.12.2026
 
-- **Arbeit:** Welche Bereiche als Arbeit zählen, legt man über das `work`-Flag ihrer Wurzeln fest. Das geschieht einmal in den Einstellungen, nicht automatisch.
+- **Arbeit:** Welche Bereiche als Arbeit zählen, legt man über das `work`-Flag ihrer Projekte fest. Das geschieht einmal in den Einstellungen, nicht automatisch.
 - **Abgleich:** Zunder schiebt (siehe oben).
 - **Ziele:** worktime zeigt den Fortschritt in Zügen aus Zunder und die Ist-Stunden daneben.

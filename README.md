@@ -164,8 +164,9 @@ als Nachtrag, für Arbeit und Privates.
   Einträge, kommt erst eine Vorschau (`status: "needs_confirmation"` mit Stunden); mit
   `confirm: true` wandern die Einträge. Abwesenheiten, Feiertage und Krankmeldungen bleiben
   dabei, wo sie sind.
-- **Lebensbereiche** (Tabelle `life_areas`) gruppieren die obersten Projekte, etwa „Arbeit“,
-  „Sport“ oder „Familie“. Unterprojekte erben den Bereich, Pfade bleiben unverändert. Zunder
+- **Lebensbereiche** (Tabelle `life_areas`) gruppieren Projekte, etwa „Arbeit“, „Sport“ oder
+  „Familie“. Ein Bereich lässt sich auf jeder Ebene setzen; ein Projekt ohne eigenen Bereich erbt
+  den des nächsten Vorfahren. Pfade bleiben unverändert. Zunder
   schickt seine Bereiche per `PUT /api/tracking/areas` mit
   `{"areas": [{"zunderAreaId", "name", "sort", "archived"}]}`. Die Liste ist vollständig;
   fehlende Bereiche werden archiviert. Zugeordnet wird beim Projekt (Einstellungen →

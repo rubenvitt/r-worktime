@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  areaOfPath,
   areaSections,
   creatablePath,
   type PickerProject,
@@ -26,6 +27,7 @@ function project(
     archived: false,
     lastUsedAt,
     areaId: null,
+    ownAreaId: null,
   };
 }
 
@@ -123,5 +125,48 @@ describe("areaSections", () => {
     ]);
     // Unbekannter Bereich landet bei „ohne Bereich“
     expect(sections[2].rows.map((r) => r.project.id)).toEqual(["g", "o"]);
+  });
+
+  it("stellt ein Unterprojekt mit eigenem Bereich in dessen Abschnitt oben", () => {
+    const nested = [
+      project("w", "Work", null),
+      { ...project("k", "Work ▸ Kunden", "w"), areaId: "a" },
+      { ...project("kb", "Work ▸ Kunden ▸ Bäckerei", "k"), areaId: "a" },
+    ];
+    const sections = areaSections(nested, areas);
+    expect(
+      sections.map((s) => [
+        s.area?.name ?? null,
+        s.rows.map((r) => [r.project.id, r.depth]),
+      ]),
+    ).toEqual([
+      [
+        "Arbeit",
+        [
+          ["k", 0],
+          ["kb", 1],
+        ],
+      ],
+      [null, [["w", 0]]],
+    ]);
+  });
+});
+
+describe("areaOfPath", () => {
+  const areas = new Map([
+    ["Work", "w"],
+    ["Work ▸ Kunden", "k"],
+  ]);
+
+  it("nimmt den tiefsten Vorfahren mit Bereich", () => {
+    expect(areaOfPath("Work ▸ Kunden ▸ Bäckerei", areas)).toBe("k");
+    expect(areaOfPath("Work ▸ Intern", areas)).toBe("w");
+    expect(areaOfPath("Work", areas)).toBe("w");
+  });
+
+  it("vergleicht ganze Segmente", () => {
+    expect(areaOfPath("Workshop", areas)).toBeNull();
+    expect(areaOfPath("Work ▸ Kunden A", areas)).toBe("w");
+    expect(areaOfPath(null, areas)).toBeNull();
   });
 });

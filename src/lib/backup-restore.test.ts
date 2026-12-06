@@ -440,18 +440,20 @@ describe("lifeAreasFromBackup", () => {
 });
 
 describe("projectsFromBackup mit Bereichen", () => {
-  it("übernimmt areaId nur an Wurzeln und nur, wenn das Feld da ist", () => {
+  it("übernimmt areaId auf jeder Ebene, aber nur, wenn das Feld da ist", () => {
     const projects = projectsFromBackup({
       projects: [
         { path: "Sport", areaId: "a1" },
-        { path: "Sport ▸ Laufen", areaId: "a1" },
+        { path: "Sport ▸ Laufen", areaId: "a2" },
+        { path: "Sport ▸ Rad", areaId: null },
         { path: "Alt" },
       ],
     });
     expect(projects?.map((p) => [p.path, p.areaId])).toEqual([
       ["Alt", undefined],
       ["Sport", "a1"],
-      ["Sport ▸ Laufen", null],
+      ["Sport ▸ Laufen", "a2"],
+      ["Sport ▸ Rad", null],
     ]);
   });
 });

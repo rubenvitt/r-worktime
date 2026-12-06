@@ -179,15 +179,11 @@ export async function POST(request: NextRequest) {
             })
           ).map((project) => project.path);
       // Ersetzen löscht die Projekte; ältere Backups ohne Bereiche sollen
-      // die bisherigen Zuordnungen der Wurzeln dabei nicht verlieren
+      // die bisherigen Zuordnungen dabei nicht verlieren
       const previousAreas = new Map(
         (
           await tx.project.findMany({
-            where: {
-              userId: session.user.id,
-              parentId: null,
-              areaId: { not: null },
-            },
+            where: { userId: session.user.id, areaId: { not: null } },
             select: { path: true, areaId: true },
           })
         ).map((project) => [project.path, project.areaId]),
