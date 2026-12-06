@@ -35,6 +35,7 @@ model User {
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
+  journalEntries JournalEntry[]
 
   @@index([email])
   @@map("users")
@@ -149,6 +150,27 @@ model ApiToken {
 
 // Bildschirm-Aktivität vom lokalen Agenten (Mac: App, Fenstertitel, URL;
 // iPhone: App aus der Bildschirmzeit). Rohsignal, zählt nirgends als Arbeitszeit.
+// Session-Journal von Claude Code: Der Agent lädt die Tagesdateien hoch,
+// eine Datei (Tag + Sphäre) ersetzt ihre bisherigen Einträge vollständig.
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime @db.Date // Tag der Datei (Ende der Session)
+  sphere    String   // privat, arbeit
+  start     DateTime
+  end       DateTime
+  title     String
+  project   String?
+  summary   String   // Kontext und Stichpunkte
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date, sphere])
+  @@index([userId, start])
+  @@map("journal_entries")
+}
+
 model Activity {
   id        String   @id @default(cuid())
   userId    String

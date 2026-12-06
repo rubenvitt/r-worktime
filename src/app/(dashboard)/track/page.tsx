@@ -436,6 +436,12 @@ function ActivityBlocks({ day }: { day: string }) {
                   <p className="truncate text-sm">
                     {[...block.apps, ...block.labels].join(" · ")}
                   </p>
+                  {block.journal.length ? (
+                    <p className="truncate text-[13px] text-muted-foreground">
+                      Claude:{" "}
+                      {block.journal.map((item) => item.title).join(" · ")}
+                    </p>
+                  ) : null}
                   {block.suggestion ? (
                     <p className="truncate text-[13px] text-muted-foreground">
                       Vorschlag: {block.suggestion.title || "Ohne Titel"} ·{" "}
@@ -448,7 +454,35 @@ function ActivityBlocks({ day }: { day: string }) {
                 </div>
               </button>
               {isOpen ? (
-                <div className="px-4 pb-4">
+                <div className="space-y-3 px-4 pb-4">
+                  {block.journal.length ? (
+                    <ul
+                      className="space-y-2 rounded-md bg-muted/50 px-3 py-2 text-[13px]"
+                      aria-label="Claude-Sessions laut Journal"
+                    >
+                      {block.journal.map((item) => (
+                        <li key={item.start + item.title}>
+                          <p>
+                            <span className="tabular-nums text-muted-foreground">
+                              {formatTimeRange(item.start, item.end)}
+                            </span>{" "}
+                            {item.title}
+                            {item.project ? (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {item.project}
+                              </span>
+                            ) : null}
+                          </p>
+                          {item.summary ? (
+                            <p className="line-clamp-2 text-muted-foreground">
+                              {item.summary.split("\n").join(" · ")}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   <EntryFields
                     day={day}
                     draft={{

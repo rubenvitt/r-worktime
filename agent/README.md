@@ -61,10 +61,18 @@ Mit Argumenten läuft dasselbe Programm ohne Menüleiste:
 
 ```bash
 AGENT="/Applications/R-Worktime Agent.app/Contents/MacOS/r-worktime-agent"
-"$AGENT" configure --server https://<dein-host> [--no-titles] [--no-screen-time]
+"$AGENT" configure --server https://<dein-host> [--no-titles] [--no-screen-time] [--journal <ordner>]
 "$AGENT" set-token    # Token auf der Standardeingabe
 "$AGENT" run          # aufzeichnen ohne Menüleiste
 ```
+
+## Session-Journal
+
+Ist ein Journal-Ordner eingetragen (Menü → Einrichten oder `--journal`), schickt der Agent
+alle 15 Minuten die geänderten Tagesdateien (`JJJJ-MM-TT.md`, auch in Unterordnern wie
+`privat/` und `arbeit/`) der letzten 14 Tage an `/api/tracking/journal`. „Erfassen“ zeigt die
+Claude-Sessions dann neben den Aktivitätsblöcken, und der KI-Vorschlag bekommt sie als
+Kontext.
 
 ## Prüfen
 

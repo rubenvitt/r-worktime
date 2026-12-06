@@ -187,6 +187,11 @@ und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-App
 `activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
 Arbeitszeit.
 
+Mit eingetragenem Journal-Ordner lädt der Agent auch das Session-Journal von Claude Code hoch
+(`POST /api/tracking/journal`, je Tagesdatei werden die Einträge ersetzt). „Erfassen“ zeigt die
+Sessions beim passenden Block, und der KI-Vorschlag nimmt sie als Kontext. Den Vorschlag
+rechnet erst der Button, nie im Voraus.
+
 ## Urlaubsplaner
 
 Unter **Urlaubsplaner** (`/vacation`, Tastenkürzel `g l`) planst du Urlaub für das laufende
