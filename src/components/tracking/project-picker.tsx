@@ -18,7 +18,9 @@ import {
 } from "@/components/ui/popover";
 import { PROJECT_PATH_SEPARATOR } from "@/lib/timing/project-path";
 import {
+  areaSections,
   creatablePath,
+  type PickerArea,
   type PickerProject,
   parseQuery,
   recentProjects,
@@ -26,7 +28,7 @@ import {
   treeRows,
 } from "@/lib/tracking/project-tree";
 import { cn } from "@/lib/utils";
-import { useCreateProject, useProjects } from "./use-tracking";
+import { useAreas, useCreateProject, useProjects } from "./use-tracking";
 
 type Item =
   | { key: string; type: "none"; group: string }
@@ -82,6 +84,7 @@ function buildItems(
   projects: PickerProject[],
   query: string,
   hasValue: boolean,
+  areas: PickerArea[],
 ): Item[] {
   const items: Item[] = [];
   if (!query.trim()) {
@@ -95,14 +98,26 @@ function buildItems(
         depth: 0,
       });
     }
-    for (const row of treeRows(projects)) {
-      items.push({
-        key: row.project.id,
-        type: "project",
-        group: "Alle Projekte",
-        project: row.project,
-        depth: row.depth,
-      });
+    // Ohne Bereiche (kein Zunder) ein Abschnitt, sonst einer je Bereich
+    const sections =
+      areas.length > 0
+        ? areaSections(projects, areas)
+        : [{ area: null, rows: treeRows(projects) }];
+    for (const { area, rows } of sections) {
+      const group = area
+        ? area.name
+        : areas.length > 0
+          ? "Ohne Bereich"
+          : "Alle Projekte";
+      for (const row of rows) {
+        items.push({
+          key: row.project.id,
+          type: "project",
+          group,
+          project: row.project,
+          depth: row.depth,
+        });
+      }
     }
     return items;
   }
@@ -142,6 +157,7 @@ export function ProjectPicker({
   disabled?: boolean;
 }) {
   const { data: projects = [], isPending } = useProjects();
+  const { data: areas = [] } = useAreas({ includeArchived: true });
   const create = useCreateProject();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -151,8 +167,8 @@ export function ProjectPicker({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const items = useMemo(
-    () => buildItems(projects, query, value !== ""),
-    [projects, query, value],
+    () => buildItems(projects, query, value !== "", areas),
+    [projects, query, value, areas],
   );
   const activeIndex = Math.min(active, Math.max(items.length - 1, 0));
   const activeItem = items[activeIndex];

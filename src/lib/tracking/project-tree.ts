@@ -16,6 +16,8 @@ export interface PickerProject {
   color: string | null;
   archived: boolean;
   lastUsedAt: string | null;
+  /** Lebensbereich der Wurzel; Unterprojekte erben ihn */
+  areaId: string | null;
 }
 
 export interface TreeRow {
@@ -47,6 +49,45 @@ export function treeRows(projects: PickerProject[]): TreeRow[] {
   };
   walk(null, 0);
   return rows;
+}
+
+/** Lebensbereich, wie Picker und Verwaltung ihn brauchen */
+export interface PickerArea {
+  id: string;
+  name: string;
+  sort: number;
+  archived: boolean;
+}
+
+export interface AreaSection {
+  /** null = Projekte ohne Bereich */
+  area: PickerArea | null;
+  rows: TreeRow[];
+}
+
+/**
+ * Baum nach Lebensbereich: je Bereich (Reihenfolge wie in Zunder) die
+ * Projekte darunter, zuletzt „ohne Bereich“. Leere Abschnitte fallen weg.
+ */
+export function areaSections(
+  projects: PickerProject[],
+  areas: PickerArea[],
+): AreaSection[] {
+  const known = new Map(areas.map((area) => [area.id, area]));
+  const rows = treeRows(projects);
+  const sections = [...areas]
+    .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "de"))
+    .map((area) => ({
+      area: area as PickerArea | null,
+      rows: rows.filter((row) => row.project.areaId === area.id),
+    }));
+  sections.push({
+    area: null,
+    rows: rows.filter(
+      (row) => !row.project.areaId || !known.has(row.project.areaId),
+    ),
+  });
+  return sections.filter((section) => section.rows.length > 0);
 }
 
 /** Zuletzt benutzte Projekte, jüngstes zuerst. */

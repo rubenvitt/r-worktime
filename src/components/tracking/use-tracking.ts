@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
 import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
+import type { LifeAreaInfo } from "@/services/life-area.service";
 import type {
   ProjectPatch,
   UpdateProjectResult,
@@ -61,6 +62,16 @@ export function useProjects({ includeArchived = false } = {}) {
   });
 }
 
+export function useAreas({ includeArchived = false } = {}) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "areas", includeArchived],
+    queryFn: () =>
+      request<LifeAreaInfo[]>(
+        `/api/tracking/areas${includeArchived ? "?archived=1" : ""}`,
+      ),
+  });
+}
+
 /** Ein neues Projekt hat noch keine Einträge: nur die Projektliste neu laden. */
 export function useCreateProject() {
   const queryClient = useQueryClient();
@@ -69,6 +80,7 @@ export function useCreateProject() {
       name: string;
       parentId?: string | null;
       color?: string | null;
+      areaId?: string | null;
     }) => request<ProjectInfo>("/api/tracking/projects", json("POST", input)),
     onSuccess: () =>
       queryClient.invalidateQueries({

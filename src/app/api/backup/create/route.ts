@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
       travelDays,
       absences,
       projects,
+      lifeAreas,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.user.id },
@@ -60,6 +61,10 @@ export async function POST(request: NextRequest) {
       prisma.project.findMany({
         where: { userId: session.user.id },
         orderBy: { path: "asc" },
+      }),
+      prisma.lifeArea.findMany({
+        where: { userId: session.user.id },
+        orderBy: [{ sort: "asc" }, { name: "asc" }],
       }),
     ]);
 
@@ -149,6 +154,16 @@ export async function POST(request: NextRequest) {
           work: project.work,
           archivedAt: project.archivedAt?.toISOString() ?? null,
           timingPaths: project.timingPaths,
+          areaId: project.areaId,
+        })),
+        // Lebensbereiche; ältere Backups haben dieses Feld nicht
+        lifeAreas: lifeAreas.map((area) => ({
+          id: area.id,
+          name: area.name,
+          color: area.color,
+          sort: area.sort,
+          zunderAreaId: area.zunderAreaId,
+          archivedAt: area.archivedAt?.toISOString() ?? null,
         })),
         // Reisetag-Festlegungen; ältere Backups haben dieses Feld nicht
         travelDays: travelDays.map((day) => ({

@@ -156,7 +156,7 @@ als Nachtrag, für Arbeit und Privates.
   Einträge mit. Den alten Pfad merkt sich das Projekt für den Timing-Sync, damit der die
   Umbenennung nicht zurückdreht. Pfade aus Sync, Import oder Kalender werden beim Auflisten
   automatisch zu Projekten. API: `GET/POST /api/tracking/projects`,
-  `PATCH /api/tracking/projects/<id>` (Name, Eltern, Farbe, Archiv, Arbeit).
+  `PATCH /api/tracking/projects/<id>` (Name, Eltern, Farbe, Archiv, Arbeit, Bereich).
 - **Arbeit oder privat** entscheidet das Projekt: Ein als Arbeit markiertes Projekt ist eine
   Arbeits-Wurzel, alles darunter ist Arbeit (ohne Markierung gilt `Work`). Arbeit landet in
   `time_entries` und zählt für Überstunden und Stundenzettel, alles andere in
@@ -164,6 +164,13 @@ als Nachtrag, für Arbeit und Privates.
   Einträge, kommt erst eine Vorschau (`status: "needs_confirmation"` mit Stunden); mit
   `confirm: true` wandern die Einträge. Abwesenheiten, Feiertage und Krankmeldungen bleiben
   dabei, wo sie sind.
+- **Lebensbereiche** (Tabelle `life_areas`) gruppieren die obersten Projekte, etwa „Arbeit“,
+  „Sport“ oder „Familie“. Unterprojekte erben den Bereich, Pfade bleiben unverändert. Zunder
+  schickt seine Bereiche per `PUT /api/tracking/areas` mit
+  `{"areas": [{"zunderAreaId", "name", "sort", "archived"}]}`. Die Liste ist vollständig;
+  fehlende Bereiche werden archiviert. Zugeordnet wird beim Projekt (Einstellungen →
+  Erfassung & API, oder `areaId` am `PATCH`). Picker und Projektliste gruppieren danach.
+  Abfrage: `GET /api/tracking/areas` (`?archived=1` mit archivierten).
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem

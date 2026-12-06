@@ -8,6 +8,7 @@ const patchSchema = z.object({
   color: z.string().max(20).nullable().optional(),
   archived: z.boolean().optional(),
   work: z.boolean().optional(),
+  areaId: z.string().nullable().optional(),
   /** Wechseln dadurch Einträge zwischen Arbeit und privat, erst mit true */
   confirm: z.boolean().optional(),
 });

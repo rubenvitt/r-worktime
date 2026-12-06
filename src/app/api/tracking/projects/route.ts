@@ -6,6 +6,8 @@ const createSchema = z.object({
   name: z.string().max(200),
   parentId: z.string().nullish(),
   color: z.string().max(20).nullish(),
+  /** Lebensbereich; nur bei obersten Projekten */
+  areaId: z.string().nullish(),
 });
 
 export const GET = withUser(async (userId, request) => ({

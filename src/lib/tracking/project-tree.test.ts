@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  areaSections,
   creatablePath,
   type PickerProject,
   parseQuery,
@@ -24,6 +25,7 @@ function project(
     color: null,
     archived: false,
     lastUsedAt,
+    areaId: null,
   };
 }
 
@@ -91,5 +93,35 @@ describe("Suche", () => {
     expect(creatablePath(parseQuery("Sport", PROJECTS), PROJECTS)).toBe(
       "Sport",
     );
+  });
+});
+
+describe("areaSections", () => {
+  const areas = [
+    { id: "b", name: "Sport", sort: 1, archived: false },
+    { id: "a", name: "Arbeit", sort: 0, archived: false },
+    { id: "x", name: "Leer", sort: 2, archived: false },
+  ];
+  const tree = [
+    { ...project("w", "Work", null), areaId: "a" },
+    { ...project("k", "Work ▸ Kunden", "w"), areaId: "a" },
+    { ...project("s", "Laufen", null), areaId: "b" },
+    { ...project("o", "Offen", null), areaId: null },
+    { ...project("g", "Gelöscht", null), areaId: "weg" },
+  ];
+
+  it("gruppiert nach Bereich in Zunder-Reihenfolge, ohne Bereich zuletzt", () => {
+    const sections = areaSections(tree, areas);
+    expect(sections.map((s) => s.area?.name ?? null)).toEqual([
+      "Arbeit",
+      "Sport",
+      null,
+    ]);
+    expect(sections[0].rows.map((r) => [r.project.id, r.depth])).toEqual([
+      ["w", 0],
+      ["k", 1],
+    ]);
+    // Unbekannter Bereich landet bei „ohne Bereich“
+    expect(sections[2].rows.map((r) => r.project.id)).toEqual(["g", "o"]);
   });
 });
