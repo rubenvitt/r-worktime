@@ -62,5 +62,6 @@ export function journalBetween(
       summary: true,
     },
     orderBy: { start: "asc" },
+    take: 50,
   });
 }

@@ -107,7 +107,8 @@ ${
       (item) =>
         `${clock(item.start)}–${clock(item.end)} · ${item.title}${item.project ? ` (${item.project})` : ""}\n${item.summary}`,
     )
-    .join("\n\n") || "keine Sessions"
+    .join("\n\n")
+    .slice(0, 20_000) || "keine Sessions"
 }
 </journal>`;
 

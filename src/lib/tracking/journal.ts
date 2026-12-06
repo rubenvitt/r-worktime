@@ -23,6 +23,8 @@ export interface JournalDay {
 const HEADING =
   /^###\s+(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})\s*·\s*(.+)$/;
 const MAX_SUMMARY = 1000;
+// Mehr Sessions hat kein Tag; schützt Datenbank und Prompt vor kaputten Dateien
+const MAX_ITEMS = 200;
 
 function frontmatter(markdown: string): Record<string, string> {
   const match = markdown.match(/^---\n([\s\S]*?)\n---/);
@@ -101,5 +103,5 @@ export function parseJournal(markdown: string): JournalDay | null {
     }
   }
   finish();
-  return { date, sphere, items };
+  return { date, sphere, items: items.slice(0, MAX_ITEMS) };
 }
