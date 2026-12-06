@@ -58,7 +58,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "time_entry_update",
-    description: `Ändert einen selbst angelegten Eintrag; nur übergebene Felder ändern sich. Die ID ändert sich dabei, die Antwort enthält die neue. Importierte oder abgeglichene Einträge lassen sich nicht ändern. ${TIMES_HINT}`,
+    description: `Ändert einen selbst angelegten Eintrag; nur übergebene Felder ändern sich, die ID bleibt. Importierte oder abgeglichene Einträge lassen sich nicht ändern. ${TIMES_HINT}`,
     schema: entryPatchSchema.extend(idSchema.shape),
     run: (
       userId,
