@@ -9,6 +9,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import Link from "next/link";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
@@ -17,12 +18,12 @@ import { PageContainer } from "@/components/app/page-container";
 import { PageHeader } from "@/components/app/page-header";
 import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { StatusBadge } from "@/components/app/status-badge";
+import { ProjectPicker } from "@/components/tracking/project-picker";
 import {
   useActivityBlocks,
   useCreateEntry,
   useDayEntries,
   useDeleteEntry,
-  useProjects,
   useStartTimer,
   useStopTimer,
   useSuggestEntry,
@@ -36,19 +37,6 @@ import { berlinWallClock } from "@/lib/absence-range";
 import { berlinTodayKey, shiftDateKey } from "@/lib/dates";
 import { clock, formatDuration, formatTimeRange } from "@/lib/format";
 
-const PROJECT_LIST_ID = "tracking-projects";
-
-function ProjectOptions() {
-  const { data: projects } = useProjects();
-  return (
-    <datalist id={PROJECT_LIST_ID}>
-      {projects?.map((project) => (
-        <option key={project.path} value={project.path} />
-      ))}
-    </datalist>
-  );
-}
-
 function ProjectField({
   id,
   value,
@@ -61,17 +49,19 @@ function ProjectField({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>Projekt</Label>
-      <Input
+      <ProjectPicker
         id={id}
-        list={PROJECT_LIST_ID}
         value={value}
-        placeholder="z. B. Work ▸ Intern"
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
         aria-describedby={`${id}-hint`}
       />
       <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">
-        Pfade unter einer Arbeits-Wurzel zählen als Arbeitszeit, alles andere
-        ist privat.
+        Projekte unter einem Arbeitsprojekt zählen als Arbeitszeit, alles andere
+        ist privat. Verwalten unter{" "}
+        <Link href="/settings/tracking" className="underline">
+          Einstellungen → Erfassung
+        </Link>
+        .
       </p>
     </div>
   );
@@ -593,7 +583,6 @@ export default function TrackPage() {
         title="Erfassen"
         description="Timer starten oder Zeit nachtragen, für Arbeit und Privates."
       />
-      <ProjectOptions />
       <div className="space-y-6">
         <TimerPanel />
         <div className="flex items-end gap-3">
