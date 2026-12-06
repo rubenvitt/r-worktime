@@ -8,75 +8,19 @@ import { PageContainer } from "@/components/app/page-container";
 import { PageHeader } from "@/components/app/page-header";
 import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { SettingsNav } from "@/components/app/settings-nav";
+import { ProjectsPanel } from "@/components/tracking/projects-panel";
 import {
   useApiTokens,
   useCreateApiToken,
   useDeleteApiToken,
   useDisconnectOAuth,
   useOAuthConnections,
-  useSaveWorkRoots,
-  useWorkRoots,
 } from "@/components/tracking/use-tracking";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp } from "@/lib/format";
-
-function WorkRootsPanel({ initial }: { initial: string[] }) {
-  const [value, setValue] = useState(initial.join("\n"));
-  const save = useSaveWorkRoots();
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    save.mutate(
-      value.split("\n").filter((line) => line.trim()),
-      {
-        onSuccess: () => toast.success("Arbeits-Wurzeln gespeichert"),
-        onError: (error) => toast.error(error.message),
-      },
-    );
-  };
-
-  return (
-    <Panel aria-labelledby="work-roots-title">
-      <PanelHeader title={<span id="work-roots-title">Arbeits-Wurzeln</span>} />
-      <PanelBody>
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <Label htmlFor="work-roots">Eine Projektwurzel pro Zeile</Label>
-            <Textarea
-              id="work-roots"
-              rows={3}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              aria-describedby="work-roots-hint"
-            />
-            <p
-              id="work-roots-hint"
-              className="text-[13px] text-muted-foreground"
-            >
-              Einträge, deren Projekt unter einer dieser Wurzeln liegt, zählen
-              als Arbeitszeit und für den Saldo. Alles andere ist private Zeit.
-              Gilt für neue und geänderte Einträge.
-            </p>
-          </div>
-          <Button
-            type="submit"
-            className="h-11 sm:h-9"
-            disabled={save.isPending}
-          >
-            {save.isPending && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            )}
-            Speichern
-          </Button>
-        </form>
-      </PanelBody>
-    </Panel>
-  );
-}
 
 function ApiTokensPanel() {
   const { data: tokens } = useApiTokens();
@@ -275,22 +219,15 @@ function OAuthConnectionsPanel() {
 }
 
 export default function TrackingSettingsPage() {
-  const { data: settings } = useWorkRoots();
-
   return (
     <PageContainer width="form">
       <PageHeader
         title="Erfassung & API"
-        description="Was als Arbeitszeit zählt und wer von außen zugreifen darf."
+        description="Projekte, was als Arbeitszeit zählt und wer von außen zugreifen darf."
         toolbar={<SettingsNav />}
       />
       <div className="space-y-6">
-        {settings && (
-          <WorkRootsPanel
-            key={settings.workProjectRoots.join("|")}
-            initial={settings.workProjectRoots}
-          />
-        )}
+        <ProjectsPanel />
         <OAuthConnectionsPanel />
         <ApiTokensPanel />
       </div>

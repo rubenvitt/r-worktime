@@ -5,6 +5,10 @@ import { invalidateEntryDependentQueries } from "@/components/app/query-invalida
 import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
 import type {
+  ProjectPatch,
+  UpdateProjectResult,
+} from "@/services/project.service";
+import type {
   ProjectInfo,
   RunningTimerView,
   TrackedEntry,
@@ -47,11 +51,44 @@ export function useDayEntries(day: string) {
   });
 }
 
-export function useProjects() {
+export function useProjects({ includeArchived = false } = {}) {
   return useQuery({
-    queryKey: [...TRACKING_KEY, "projects"],
-    queryFn: () => request<ProjectInfo[]>("/api/tracking/projects"),
+    queryKey: [...TRACKING_KEY, "projects", includeArchived],
+    queryFn: () =>
+      request<ProjectInfo[]>(
+        `/api/tracking/projects${includeArchived ? "?archived=1" : ""}`,
+      ),
   });
+}
+
+/** Ein neues Projekt hat noch keine Einträge: nur die Projektliste neu laden. */
+export function useCreateProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      name: string;
+      parentId?: string | null;
+      color?: string | null;
+    }) => request<ProjectInfo>("/api/tracking/projects", json("POST", input)),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: [...TRACKING_KEY, "projects"],
+      }),
+  });
+}
+
+export type ProjectUpdateInput = ProjectPatch & {
+  id: string;
+  confirm?: boolean;
+};
+
+export function useUpdateProject() {
+  return useTrackingMutation(({ id, ...patch }: ProjectUpdateInput) =>
+    request<UpdateProjectResult>(
+      `/api/tracking/projects/${id}`,
+      json("PATCH", patch),
+    ),
+  );
 }
 
 export function useActivityBlocks(day: string) {
@@ -134,12 +171,6 @@ export function useWorkRoots() {
         "/api/tracking/settings",
       ),
   });
-}
-
-export function useSaveWorkRoots() {
-  return useTrackingMutation((workProjectRoots: string[]) =>
-    request("/api/tracking/settings", json("PUT", { workProjectRoots })),
-  );
 }
 
 export function useApiTokens() {

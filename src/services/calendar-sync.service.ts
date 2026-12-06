@@ -81,9 +81,13 @@ import {
 import { joinTitleChain } from "@/lib/timing/project-path";
 import { loadOfficialHolidays } from "@/services/holiday.service";
 import { overtimeService } from "@/services/overtime.service";
+import {
+  aliasTimingEntry,
+  getWorkRoots,
+  loadTimingAliases,
+} from "@/services/project.service";
 import { getUserSettings } from "@/services/settings.service";
 import { timingClientForUser } from "@/services/timing-entries.service";
-import { getWorkRoots } from "@/services/work-roots.service";
 
 export { TIMEWARP_NOTE };
 
@@ -231,6 +235,8 @@ interface TimingSetup {
    * entfernen und den Tag unterdrücken
    */
   projectRoots: string[];
+  /** Timing-Pfade umbenannter Projekte, wie der Timing-Sync sie abbildet */
+  alias: (path: string) => string;
 }
 
 async function prepareTiming(
@@ -247,9 +253,16 @@ async function prepareTiming(
   }
   // Dieselben Arbeits-Wurzeln wie der Timing-Sync
   const projectRoots = await getWorkRoots(userId);
+  const alias = await loadTimingAliases(userId);
 
   if (!integration.writeToTiming) {
-    return { client, projectRef: null, skippedReason: null, projectRoots };
+    return {
+      client,
+      projectRef: null,
+      skippedReason: null,
+      projectRoots,
+      alias,
+    };
   }
   if (!integration.timingProjectId) {
     return {
@@ -258,6 +271,7 @@ async function prepareTiming(
       skippedReason:
         "Kein Timing-Projekt gewählt – Urlaube nur in R-Worktime eingetragen.",
       projectRoots,
+      alias,
     };
   }
   if (!client) {
@@ -266,6 +280,7 @@ async function prepareTiming(
       projectRef: null,
       skippedReason: `${tokenProblem} Urlaube nur in R-Worktime eingetragen.`,
       projectRoots,
+      alias,
     };
   }
   return {
@@ -273,6 +288,7 @@ async function prepareTiming(
     projectRef: integration.timingProjectId,
     skippedReason: null,
     projectRoots,
+    alias,
   };
 }
 
@@ -706,10 +722,13 @@ async function runTimingCalls(
   const occupiedInTiming = new Set<string>();
   const dates = toTiming.map((create) => create.date).sort();
   try {
-    const found = await client.listTimeEntries(
-      { from: dates[0], to: dates[dates.length - 1] },
-      { projects: [projectRef], includeChildProjects: true },
-    );
+    // Pfade umbenannter Projekte wie im Timing-Sync
+    const found = (
+      await client.listTimeEntries(
+        { from: dates[0], to: dates[dates.length - 1] },
+        { projects: [projectRef], includeChildProjects: true },
+      )
+    ).map((entry) => aliasTimingEntry(entry, timing.alias));
     const selves = found.map((entry) => entry.self);
     const usedLocally = new Set(
       selves.length > 0
@@ -794,7 +813,11 @@ async function runTimingCalls(
         notes: TIMEWARP_NOTE,
         billingStatus: "not_billable",
       });
-      work.outcomes.set(key, { type: "created", entry: created, create });
+      work.outcomes.set(key, {
+        type: "created",
+        entry: aliasTimingEntry(created, timing.alias),
+        create,
+      });
     } catch (error) {
       work.outcomes.set(key, {
         type: "failed",
