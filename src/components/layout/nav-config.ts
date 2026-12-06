@@ -3,6 +3,7 @@ import {
   ChartColumn,
   CircleAlert,
   FileText,
+  Hourglass,
   LayoutGrid,
   List,
   type LucideIcon,
@@ -14,6 +15,7 @@ import {
 import { berlinTodayKey, isoWeekOf } from "@/lib/dates";
 
 export type NavKey =
+  | "life"
   | "overview"
   | "week"
   | "track"
@@ -26,6 +28,7 @@ export type NavKey =
   | "settings";
 
 export const ACTIVE_RULES: ReadonlyArray<readonly [RegExp, NavKey]> = [
+  [/^\/life(\/|$)/, "life"],
   [/^\/dashboard(\/|$)/, "overview"],
   [/^\/(week|statistics)(\/|$)/, "week"],
   [/^\/track(\/|$)/, "track"],
@@ -52,6 +55,9 @@ export function currentWeekHref(now: Date = new Date()): string {
   return `/week/${year}/${week}`;
 }
 
+export const NAV_GROUPS = ["Leben", "Arbeit"] as const;
+export type NavGroup = (typeof NAV_GROUPS)[number];
+
 export interface NavItem {
   key: NavKey;
   label: string;
@@ -59,16 +65,26 @@ export interface NavItem {
   href: string | (() => string);
   icon: LucideIcon;
   shortcut?: string;
-  group?: "Monatsabschluss" | "Auswertung";
+  group?: NavGroup;
 }
 
 export const NAV_ITEMS: NavItem[] = [
+  {
+    key: "life",
+    label: "Lebenszeit",
+    shortLabel: "Leben",
+    href: "/life",
+    icon: Hourglass,
+    shortcut: "g z",
+    group: "Leben",
+  },
   {
     key: "overview",
     label: "Übersicht",
     href: "/dashboard",
     icon: LayoutGrid,
     shortcut: "g h",
+    group: "Arbeit",
   },
   {
     key: "week",
@@ -76,6 +92,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: () => currentWeekHref(),
     icon: CalendarRange,
     shortcut: "g w",
+    group: "Arbeit",
   },
   {
     key: "track",
@@ -83,6 +100,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/track",
     icon: Timer,
     shortcut: "g r",
+    group: "Leben",
   },
   {
     key: "timesheet",
@@ -91,7 +109,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/timesheet",
     icon: FileText,
     shortcut: "g s",
-    group: "Monatsabschluss",
+    group: "Arbeit",
   },
   {
     key: "problems",
@@ -99,7 +117,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/problems",
     icon: CircleAlert,
     shortcut: "g p",
-    group: "Monatsabschluss",
+    group: "Arbeit",
   },
   {
     key: "overtime",
@@ -108,7 +126,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/overtime",
     icon: Scale,
     shortcut: "g u",
-    group: "Auswertung",
+    group: "Arbeit",
   },
   {
     key: "reports",
@@ -116,7 +134,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/reports",
     icon: ChartColumn,
     shortcut: "g b",
-    group: "Auswertung",
+    group: "Arbeit",
   },
   {
     key: "vacation",
@@ -125,7 +143,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/vacation",
     icon: Palmtree,
     shortcut: "g l",
-    group: "Auswertung",
+    group: "Arbeit",
   },
   {
     key: "entries",
@@ -133,7 +151,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/entries",
     icon: List,
     shortcut: "g e",
-    group: "Auswertung",
+    group: "Arbeit",
   },
   {
     key: "settings",

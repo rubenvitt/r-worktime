@@ -171,6 +171,12 @@ als Nachtrag, für Arbeit und Privates.
   fehlende Bereiche werden archiviert. Zugeordnet wird beim Projekt (Einstellungen →
   Erfassung & API, oder `areaId` am `PATCH`). Picker und Projektliste gruppieren danach.
   Abfrage: `GET /api/tracking/areas` (`?archived=1` mit archivierten).
+- **Lebenszeit** (`/life`, Startseite) zeigt die Woche nach Bereich: Summe, Arbeit und
+  Privat, je Bereich die Stunden mit dem Schnitt der vier Wochen davor, je Tag die größten
+  Bereiche. Ein Bereich öffnet seinen Verlauf über zwölf Wochen und seine Projekte der letzten
+  vier Wochen. Gezählt werden private Einträge und Arbeit (`WORK`, `OVERTIME`); Urlaub, Krank,
+  Feiertag, Überstundenabbau und der Anfangssaldo nicht. Daten: `GET /api/tracking/life?date=`
+  und `GET /api/tracking/life/areas/{id}?date=` (`none` = ohne Bereich).
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem

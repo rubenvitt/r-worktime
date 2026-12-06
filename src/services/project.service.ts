@@ -213,12 +213,15 @@ export async function listProjects(
     }));
 }
 
-function rootPath(path: string): string {
+export function rootPath(path: string): string {
   return path.split(PROJECT_PATH_SEPARATOR)[0];
 }
 
 /** Lebensbereich je Wurzelpfad, archivierte Wurzeln eingeschlossen */
-async function rootAreas(db: Db, userId: string): Promise<Map<string, string>> {
+export async function rootAreas(
+  db: Db,
+  userId: string,
+): Promise<Map<string, string>> {
   const rows = await db.project.findMany({
     where: { userId, parentId: null, areaId: { not: null } },
     select: { path: true, areaId: true },

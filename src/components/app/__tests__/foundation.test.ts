@@ -164,6 +164,9 @@ describe("deriveSyncState", () => {
 describe("nav-config", () => {
   it("markiert genau einen Bereich", () => {
     expect(activeNavKey("/dashboard")).toBe("overview");
+    expect(activeNavKey("/life/2026/49")).toBe("life");
+    expect(activeNavKey("/life/areas/none")).toBe("life");
+    expect(activeNavKey("/lifex")).toBeNull();
     expect(activeNavKey("/week/2026/41")).toBe("week");
     expect(activeNavKey("/statistics/weekly")).toBe("week");
     expect(activeNavKey("/settings/overtime")).toBe("settings");
@@ -181,7 +184,7 @@ describe("nav-config", () => {
     expect(new Set(shortcuts).size).toBe(shortcuts.length);
     expect(navItem("reports")).toMatchObject({
       href: "/reports",
-      group: "Auswertung",
+      group: "Arbeit",
       shortcut: "g b",
     });
   });

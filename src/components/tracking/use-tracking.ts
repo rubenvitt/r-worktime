@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
 import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
+import type { AreaStats, LifeWeekView } from "@/services/life.service";
 import type { LifeAreaInfo } from "@/services/life-area.service";
 import type {
   ProjectPatch,
@@ -68,6 +69,28 @@ export function useAreas({ includeArchived = false } = {}) {
     queryFn: () =>
       request<LifeAreaInfo[]>(
         `/api/tracking/areas${includeArchived ? "?archived=1" : ""}`,
+      ),
+  });
+}
+
+/** Lebenszeit der Woche, in der `day` liegt */
+export function useLifeWeek(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "life", day],
+    // Einträge ändern sich auf vielen Seiten: beim Öffnen immer frisch laden
+    staleTime: 0,
+    queryFn: () => request<LifeWeekView>(`/api/tracking/life?date=${day}`),
+  });
+}
+
+/** Verlauf eines Bereichs bis zur Woche von `day`; "none" = ohne Bereich */
+export function useAreaStats(areaId: string, day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "life", "area", areaId, day],
+    staleTime: 0,
+    queryFn: () =>
+      request<AreaStats>(
+        `/api/tracking/life/areas/${encodeURIComponent(areaId)}?date=${day}`,
       ),
   });
 }
