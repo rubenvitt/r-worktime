@@ -110,7 +110,7 @@ Eine Migration.
   - Sonst, bei Arten mit Timing-Eintrag und `writeToTiming`: Timing nach einem vorhandenen Eintrag im eingestellten Projekt an dem Tag fragen; gefunden → dessen ID übernehmen, sonst in Timing anlegen. Danach lokalen Eintrag speichern: `source TIMEWARP`, `externalId` = Timing-ID, `absenceId`.
   - Sonst: nur lokalen Eintrag (`source TIMEWARP`, ohne `externalId`).
   - Eigener Eintrag ohne `externalId` (Timing war beim Anlegen noch nicht eingerichtet), Timing jetzt eingerichtet: in Timing nachtragen (erst suchen, dann übernehmen, verknüpfen oder anlegen). Belegt Timing den Tag schon anders, bleibt der lokale Eintrag ohne Aktion.
-  - Als eigener Timing-Eintrag gilt nur einer mit genau der Notiz „Aus Timewarp“. Fremde Einträge werden nur verknüpft, wenn sie in den Projekt-Wurzeln des Timing-Syncs liegen; sonst würde der Timing-Sync sie als gelöscht behandeln.
+  - Als eigener Timing-Eintrag gilt nur einer mit genau der Notiz „Aus Timewarp“. Fremde Einträge werden nur verknüpft, wenn sie in den Arbeits-Wurzeln (Einstellungen → Erfassung) liegen; sonst würde der Timing-Sync sie als gelöscht behandeln.
 - Für jeden verknüpften Eintrag, der kein Soll-Tag mehr ist:
   - `source TIMEWARP` → in Timing löschen (falls `externalId`), dann lokal löschen. Antwortet Timing beim Löschen mit 404, gilt der Eintrag als gelöscht.
   - andere Herkunft → nur `absenceId` entfernen.

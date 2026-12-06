@@ -1,7 +1,12 @@
 import type { EntrySource } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import type { SyncEntryData } from "./mapping";
-import { type ExistingEntry, planSync } from "./plan-sync";
+import type { PersonalSyncData, SyncEntryData } from "./mapping";
+import {
+  type ExistingEntry,
+  type ExistingPersonal,
+  planPersonalSync,
+  planSync,
+} from "./plan-sync";
 
 const WINDOW = { from: "2026-03-01", to: "2026-03-31" };
 
@@ -43,6 +48,22 @@ function expectDisjoint(plan: ReturnType<typeof planSync>) {
 }
 
 describe("planSync", () => {
+  it("ersetzt Datei-Importe auch an Tagen mit nur privaten Sync-Einträgen", () => {
+    const plan = planSync(
+      [
+        existing("f1", "FILE_IMPORT", { externalId: null }),
+        existing("f2", "FILE_IMPORT", {
+          externalId: null,
+          dateKey: "2026-03-11",
+        }),
+      ],
+      [],
+      WINDOW,
+      ["2026-03-10", "2026-02-01"],
+    );
+    expect(plan.replaceFileImports).toEqual(["db-f1"]);
+  });
+
   it("legt neue Einträge an", () => {
     const plan = planSync([], [incoming("1"), incoming("2")], WINDOW);
     expect(plan.create.map((e) => e.externalId)).toEqual([
@@ -242,5 +263,70 @@ describe("planSync", () => {
     expect(plan.replaceFileImports).toEqual(["db-f"]);
     expect(plan.create.map((e) => e.externalId)).toEqual(["/time-entries/4"]);
     expectDisjoint(plan);
+  });
+});
+
+describe("planPersonalSync", () => {
+  const personal = (id: string, dateKey = "2026-03-10"): PersonalSyncData => ({
+    externalId: `/time-entries/${id}`,
+    dateKey,
+    startTime: new Date(`${dateKey}T18:00:00.000Z`),
+    endTime: new Date(`${dateKey}T20:00:00.000Z`),
+    duration: 2,
+    title: "Beete umgraben",
+    notes: null,
+    projectPath: "Hobby ▸ Garten",
+  });
+  const stored = (
+    id: string,
+    source: EntrySource,
+    overrides: Partial<ExistingPersonal> = {},
+  ): ExistingPersonal => ({
+    id: `db-${id}`,
+    source,
+    ...personal(id),
+    ...overrides,
+  });
+
+  it("legt an, aktualisiert, lässt Unverändertes und löscht Verschwundenes", () => {
+    const plan = planPersonalSync(
+      [
+        stored("1", "TIMING_SYNC"),
+        stored("2", "TIMING_SYNC", { title: "alt" }),
+        stored("3", "TIMING_SYNC"),
+        stored("4", "TIMING_SYNC", { dateKey: "2026-02-01" }),
+      ],
+      [personal("1"), personal("2"), personal("5")],
+      WINDOW,
+    );
+    expect(plan.unchanged).toBe(1);
+    expect(plan.update.map((u) => u.id)).toEqual(["db-2"]);
+    expect(plan.create.map((c) => c.externalId)).toEqual(["/time-entries/5"]);
+    // 3 fehlt in Timing; 4 liegt außerhalb des Fensters und bleibt
+    expect(plan.delete).toEqual(["db-3"]);
+  });
+
+  it("löscht die alte private Zeile, wenn der Eintrag jetzt Arbeit ist", () => {
+    const plan = planPersonalSync(
+      [
+        stored("1", "TIMING_SYNC", { dateKey: "2026-02-01" }),
+        stored("2", "MANUAL", { dateKey: "2026-02-01" }),
+      ],
+      [],
+      WINDOW,
+      new Set(["/time-entries/1", "/time-entries/2"]),
+    );
+    expect(plan.delete).toEqual(["db-1"]);
+  });
+
+  it("fasst manuelle Einträge nie an", () => {
+    const plan = planPersonalSync(
+      [stored("1", "MANUAL"), stored("2", "MANUAL")],
+      [personal("1")],
+      WINDOW,
+    );
+    expect(plan.conflicts).toEqual(["/time-entries/1"]);
+    expect(plan.delete).toEqual([]);
+    expect(plan.create).toEqual([]);
   });
 });

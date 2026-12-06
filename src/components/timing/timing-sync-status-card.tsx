@@ -44,8 +44,11 @@ function isSyncStats(value: unknown): value is SyncStats {
 }
 
 function summarize(stats: SyncStats): string {
-  const removed = stats.deleted + stats.replacedFileImports;
-  return `${stats.created} neu, ${stats.updated} geändert, ${removed} entfernt`;
+  const p = stats.personal;
+  const created = stats.created + (p?.created ?? 0);
+  const updated = stats.updated + (p?.updated ?? 0);
+  const removed = stats.deleted + stats.replacedFileImports + (p?.deleted ?? 0);
+  return `${created} neu, ${updated} geändert, ${removed} entfernt`;
 }
 
 /** Startet einen Sync und meldet das Ergebnis als Toast. */
@@ -87,16 +90,28 @@ export function TimingSyncNowButton({
 }
 
 function StatsDetails({ stats }: { stats: SyncStats }) {
-  const skipped =
-    stats.skipped.outsideRoots +
-    stats.skipped.noProject +
-    stats.skipped.running +
-    stats.skipped.invalid;
+  const p = stats.personal;
+  // Ältere Läufe kannten keine privaten Einträge: dort zählt alles außerhalb als ausgelassen
+  const skipped = p
+    ? stats.fetched - stats.kept - p.kept
+    : stats.skipped.outsideRoots +
+      stats.skipped.noProject +
+      stats.skipped.running +
+      stats.skipped.invalid;
   const rows: Array<[string, number | string]> = [
     ["Zeitraum", `${formatDateKey(stats.from)}–${formatDateKey(stats.to)}`],
     ["Von Timing geladen", stats.fetched],
-    ["Übernommen (passende Projekte)", stats.kept],
-    ["Ausgelassen", skipped],
+    ["Arbeit übernommen", stats.kept],
+    ...(p
+      ? ([
+          ["Privat übernommen", p.kept],
+          [
+            "Privat neu / aktualisiert / gelöscht",
+            `${p.created} / ${p.updated} / ${p.deleted}`,
+          ],
+        ] as Array<[string, number | string]>)
+      : []),
+    ["Ausgelassen (läuft noch, ungültig)", skipped],
     ["Neu angelegt", stats.created],
     ["Aktualisiert", stats.updated],
     ["Unverändert", stats.unchanged],

@@ -15,6 +15,7 @@ const { db, prismaMock, invalidateCache, failNextEntryCreate, txState } =
       logs: [] as Row[],
       integration: null as Row | null,
       timingIntegration: null as Row | null,
+      userSettings: null as Row | null,
       nextId: 1,
     };
     const failNextEntryCreate = { value: false };
@@ -190,6 +191,9 @@ const { db, prismaMock, invalidateCache, failNextEntryCreate, txState } =
       },
       timingIntegration: {
         findUnique: vi.fn(async () => db.timingIntegration),
+      },
+      userSettings: {
+        findUnique: vi.fn(async () => db.userSettings),
       },
       absence,
       timeEntry,
@@ -425,6 +429,7 @@ beforeEach(() => {
     lastSyncStats: null,
   };
   db.timingIntegration = null;
+  db.userSettings = null;
 });
 
 describe("syncCalendarForUser – Grundlauf", () => {
@@ -1114,10 +1119,10 @@ describe("syncCalendarForUser – Prüfung vor dem PR", () => {
     } satisfies TimingApiTimeEntry;
   }
 
-  it("verknüpft keinen fremden Timing-Eintrag außerhalb der Projekt-Wurzeln des Timing-Syncs", async () => {
+  it("verknüpft keinen fremden Timing-Eintrag außerhalb der Arbeits-Wurzeln", async () => {
     // Der Timing-Sync würde einen solchen TIMING_SYNC-Eintrag sonst als
     // „in Timing gelöscht“ entfernen und den Tag unterdrücken
-    db.timingIntegration = { projectRoots: ["Kunden"] };
+    db.userSettings = { workProjectRoots: ["Kunden"] };
     const timing = fakeTiming();
     timing.entries.push(foreign("/time-entries/77", "2026-12-21", null));
     const result = await run(feed(VACATION), timing);

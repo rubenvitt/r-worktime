@@ -10,7 +10,6 @@ import { joinTitleChain, splitProjectPath } from "@/lib/timing/project-path";
 import {
   type Classification,
   classifyProjectPath,
-  DEFAULT_WORK_PROJECT_ROOTS,
   type EntryKind,
   hoursBetween,
   joinDescription,
@@ -18,6 +17,7 @@ import {
 import { summarizeEntries } from "@/lib/tracking/summary";
 import { overtimeService } from "@/services/overtime.service";
 import { pushPendingSickEntriesNow } from "@/services/sick-timing.service";
+import { getWorkRoots } from "@/services/work-roots.service";
 
 export class TrackingError extends Error {
   constructor(
@@ -131,15 +131,7 @@ function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
   };
 }
 
-export async function getWorkRoots(userId: string): Promise<string[]> {
-  const settings = await prisma.userSettings.findUnique({
-    where: { userId },
-    select: { workProjectRoots: true },
-  });
-  return settings?.workProjectRoots?.length
-    ? settings.workProjectRoots
-    : DEFAULT_WORK_PROJECT_ROOTS;
-}
+export { getWorkRoots };
 
 function validTimes(input: { start: string; end: string }) {
   const start = new Date(input.start);
@@ -279,6 +271,12 @@ async function findOwnEntry(userId: string, id: string) {
     where: { id, userId },
   });
   if (personal) {
+    if (personal.source !== EntrySource.MANUAL) {
+      throw new TrackingError(
+        "Dieser Eintrag kommt aus einem Import oder Abgleich und lässt sich hier nicht ändern",
+        409,
+      );
+    }
     return {
       entry: toTracked(personal, "personal"),
       duration: personal.duration,

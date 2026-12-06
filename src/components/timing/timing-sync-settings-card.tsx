@@ -1,7 +1,8 @@
 "use client";
 
-import { Loader2, TriangleAlert, X } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { Loader2, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   Panel,
@@ -36,14 +37,6 @@ function formatInterval(minutes: number): string {
   return `alle ${minutes / 60} Stunden`;
 }
 
-function normalizeRoot(value: string): string {
-  return value
-    .split("▸")
-    .map((segment) => segment.trim())
-    .filter(Boolean)
-    .join(" ▸ ");
-}
-
 export function TimingSyncSettingsCard({
   settings,
 }: {
@@ -51,8 +44,6 @@ export function TimingSyncSettingsCard({
 }) {
   const save = useSaveTimingSettings();
   const { data: status } = useTimingStatus();
-  const [roots, setRoots] = useState<string[]>(settings.projectRoots);
-  const [rootInput, setRootInput] = useState("");
   const [syncEnabled, setSyncEnabled] = useState(settings.syncEnabled);
   const [intervalMinutes, setIntervalMinutes] = useState(
     settings.syncIntervalMinutes,
@@ -63,30 +54,7 @@ export function TimingSyncSettingsCard({
     ? SYNC_INTERVAL_OPTIONS
     : [...SYNC_INTERVAL_OPTIONS, intervalMinutes].sort((a, b) => a - b);
 
-  const addRoots = (value: string) => {
-    // Komma trennt mehrere Wurzeln
-    const additions = value.split(",").map(normalizeRoot).filter(Boolean);
-    if (additions.length === 0) return;
-    setRoots((current) => Array.from(new Set([...current, ...additions])));
-    setRootInput("");
-  };
-
-  const handleRootKey = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter" || event.key === ",") {
-      event.preventDefault();
-      addRoots(rootInput);
-    }
-  };
-
   const handleSave = () => {
-    const pendingRoots = rootInput.trim()
-      ? Array.from(
-          new Set([
-            ...roots,
-            ...rootInput.split(",").map(normalizeRoot).filter(Boolean),
-          ]),
-        )
-      : roots;
     const days = Number.parseInt(windowDays, 10);
     if (!Number.isFinite(days) || days < 1 || days > MAX_SYNC_WINDOW_DAYS) {
       toast.error(
@@ -94,22 +62,15 @@ export function TimingSyncSettingsCard({
       );
       return;
     }
-    if (pendingRoots.length === 0) {
-      toast.error("Gib mindestens eine Projekt-Wurzel an.");
-      return;
-    }
 
     save.mutate(
       {
-        projectRoots: pendingRoots,
         syncEnabled,
         syncIntervalMinutes: intervalMinutes,
         syncWindowDays: days,
       },
       {
         onSuccess: (data) => {
-          setRoots(data.projectRoots);
-          setRootInput("");
           setSyncEnabled(data.syncEnabled);
           toast.success("Sync-Einstellungen gespeichert");
         },
@@ -122,49 +83,14 @@ export function TimingSyncSettingsCard({
     <Panel aria-labelledby="timing-auto-title">
       <PanelHeader title={<span id="timing-auto-title">Automatisch</span>} />
       <PanelBody className="space-y-6">
-        <div className="space-y-2">
-          <Label htmlFor="timing-roots">Projekt-Wurzeln</Label>
-          <p
-            id="timing-roots-hint"
-            className="max-w-prose text-[13px] text-muted-foreground"
-          >
-            Nur Einträge aus diesen Projekt-Teilbäumen werden übernommen.
-            Private Projekte bleiben so draußen. „Work“ passt auf „Work“ und
-            alles darunter, aber nicht auf „Workshop“. Segmente trennst du mit
-            ▸, Enter fügt hinzu.
-          </p>
-          {roots.length > 0 && (
-            <ul className="flex flex-wrap gap-2" aria-label="Projekt-Wurzeln">
-              {roots.map((root) => (
-                <li
-                  key={root}
-                  className="inline-flex h-9 max-w-full items-center gap-1 rounded-md border bg-muted pl-2.5 text-[13px] sm:h-7"
-                >
-                  <span className="truncate">{root}</span>
-                  <button
-                    type="button"
-                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:size-7"
-                    onClick={() =>
-                      setRoots((current) => current.filter((r) => r !== root))
-                    }
-                    aria-label={`${root} entfernen`}
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Input
-            id="timing-roots"
-            placeholder="z. B. Work ▸ Firma ▸ Kunde A"
-            value={rootInput}
-            onChange={(event) => setRootInput(event.target.value)}
-            onKeyDown={handleRootKey}
-            onBlur={() => addRoots(rootInput)}
-            aria-describedby="timing-roots-hint"
-          />
-        </div>
+        <p className="max-w-prose text-[13px] text-muted-foreground">
+          Der Sync übernimmt alle Zeiteinträge aus Timing. Was Arbeit ist,
+          bestimmen die Arbeits-Wurzeln unter{" "}
+          <Link href="/settings/tracking" className="underline">
+            Erfassung &amp; API
+          </Link>
+          ; alles andere landet als private Zeit.
+        </p>
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">

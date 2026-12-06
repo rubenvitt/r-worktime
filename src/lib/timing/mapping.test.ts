@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimingApiTimeEntry } from "./client";
-import { filterAndMapEntries, mapApiEntry } from "./mapping";
+import { filterAndMapEntries, mapApiEntry, mapPersonalEntry } from "./mapping";
 
 function apiEntry(
   overrides: Partial<TimingApiTimeEntry> = {},
@@ -170,5 +170,49 @@ describe("filterAndMapEntries", () => {
       kept: 1,
       skipped: { running: 1, noProject: 1, outsideRoots: 1, invalid: 0 },
     });
+  });
+});
+
+describe("private Einträge", () => {
+  it("übernimmt alles außerhalb der Arbeits-Wurzeln, auch ohne Projekt", () => {
+    const personal = mapPersonalEntry(withChain(["Hobby", "Garten"]), ["Work"]);
+    expect(personal).toMatchObject({
+      externalId: "/time-entries/1234567890123456744",
+      dateKey: "2026-03-02",
+      duration: 1.5,
+      projectPath: "Hobby ▸ Garten",
+      title: "Alpha | 101: Backend",
+    });
+    expect(mapPersonalEntry(withChain(undefined), ["Work"])?.projectPath).toBe(
+      null,
+    );
+  });
+
+  it("lässt Arbeit, laufende und ungültige Einträge aus", () => {
+    expect(mapPersonalEntry(apiEntry(), ["Work"])).toBeNull();
+    expect(
+      mapPersonalEntry({ ...withChain(["Privat"]), is_running: true }, [
+        "Work",
+      ]),
+    ).toBeNull();
+    expect(
+      mapPersonalEntry({ ...withChain(["Privat"]), end_date: null }, ["Work"]),
+    ).toBeNull();
+  });
+
+  it("filterAndMapEntries teilt in Arbeit und privat, nichts geht verloren", () => {
+    const result = filterAndMapEntries(
+      [
+        apiEntry(),
+        { ...withChain(["Hobby", "Garten"]), self: "/time-entries/2" },
+        { ...withChain(undefined), self: "/time-entries/3" },
+      ],
+      ["Work"],
+    );
+    expect(result.entries).toHaveLength(1);
+    expect(result.personal.map((p) => p.externalId)).toEqual([
+      "/time-entries/2",
+      "/time-entries/3",
+    ]);
   });
 });

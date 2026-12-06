@@ -13,9 +13,16 @@ const { prismaMock, txMock, invalidateCache } = vi.hoisted(() => {
       createMany: vi.fn(),
     },
     absence: { findMany: vi.fn(), update: vi.fn() },
+    personalEntry: {
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(),
+      update: vi.fn(),
+      createMany: vi.fn(),
+    },
   };
   const prismaMock = {
     timingIntegration: { findUnique: vi.fn(), update: vi.fn() },
+    userSettings: { findUnique: vi.fn() },
     timeEntry: { findMany: vi.fn(), updateMany: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: typeof txMock) => unknown) =>
       fn(txMock),
@@ -87,6 +94,24 @@ function fetchReturning(data: unknown[]) {
   ) as unknown as typeof fetch;
 }
 
+// Erste Abfrage: das Fenster; zweite: Arbeitszeilen zu privaten Timing-IDs
+type WorkRow = {
+  id: string;
+  externalId: string | null;
+  [key: string]: unknown;
+};
+function workRows(windowRows: WorkRow[], otherRows: WorkRow[] = []) {
+  txMock.timeEntry.findMany.mockImplementation(
+    async ({ where }: { where: { externalId?: { in: string[] } } }) =>
+      where.externalId
+        ? [...windowRows, ...otherRows].filter(
+            (row) =>
+              row.externalId && where.externalId?.in.includes(row.externalId),
+          )
+        : windowRows,
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   prismaMock.timingIntegration.findUnique.mockResolvedValue(integration());
@@ -134,7 +159,7 @@ describe("sanitizeSyncError", () => {
 
 describe("syncTimingForUser", () => {
   it("schreibt neue, aktualisierte und gelöschte Einträge in einer Transaktion", async () => {
-    txMock.timeEntry.findMany.mockResolvedValue([
+    workRows([
       {
         id: "db-gone",
         externalId: "/time-entries/gone",
@@ -211,6 +236,17 @@ describe("syncTimingForUser", () => {
       duration: 2,
       projectPath: "Work ▸ Firma ▸ Kunde A",
     });
+    // „Workshop“ liegt außerhalb der Arbeits-Wurzeln und wird privat erfasst
+    expect(stats.personal).toMatchObject({ kept: 1, created: 1, deleted: 0 });
+    const personal = txMock.personalEntry.createMany.mock.calls[0][0].data;
+    expect(personal).toEqual([
+      expect.objectContaining({
+        userId: "user-1",
+        externalId: "/time-entries/2",
+        source: "TIMING_SYNC",
+        projectPath: "Workshop",
+      }),
+    ]);
     expect(invalidateCache).toHaveBeenCalledWith("user-1");
     expect(prismaMock.timingIntegration.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -221,6 +257,92 @@ describe("syncTimingForUser", () => {
       }),
     );
     expect(isSyncRunning("user-1")).toBe(false);
+  });
+
+  it("räumt Tabellenwechsel auf und zählt verknüpfte Arbeitszeilen nicht doppelt", async () => {
+    workRows(
+      [],
+      [
+        // früher Arbeit, alter Tag außerhalb des Fensters, jetzt privat
+        {
+          id: "db-moved",
+          externalId: "/time-entries/moved",
+          source: "TIMING_SYNC",
+          absenceId: null,
+        },
+        // Feiertag, der an einem Timing-Eintrag außerhalb der Wurzeln hängt
+        {
+          id: "db-holiday",
+          externalId: "/time-entries/holiday",
+          source: "HOLIDAY",
+          absenceId: null,
+        },
+      ],
+    );
+    const fetchImpl = fetchReturning([
+      apiEntry(
+        "moved",
+        ["Privat"],
+        "2026-03-16T09:00:00.000000+01:00",
+        "2026-03-16T10:00:00.000000+01:00",
+      ),
+      apiEntry(
+        "holiday",
+        ["Feiertage"],
+        "2026-03-17T09:00:00.000000+01:00",
+        "2026-03-17T17:00:00.000000+01:00",
+      ),
+    ]);
+
+    const stats = await syncTimingForUser("user-1", {
+      trigger: "manual",
+      fetchImpl,
+      now: NOW,
+    });
+
+    expect(txMock.timeEntry.deleteMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", id: { in: ["db-moved"] } },
+    });
+    const personal = txMock.personalEntry.createMany.mock.calls[0][0].data;
+    expect(
+      personal.map((row: { externalId: string }) => row.externalId),
+    ).toEqual(["/time-entries/moved"]);
+    expect(stats.personal).toMatchObject({ kept: 1, created: 1 });
+  });
+
+  it("nimmt die Arbeits-Wurzeln aus den Erfassungs-Einstellungen", async () => {
+    prismaMock.userSettings.findUnique.mockResolvedValue({
+      workProjectRoots: ["Workshop"],
+    });
+    const fetchImpl = fetchReturning([
+      apiEntry(
+        "1",
+        ["Work", "Firma"],
+        "2026-03-16T09:00:00.000000+01:00",
+        "2026-03-16T10:00:00.000000+01:00",
+      ),
+      apiEntry(
+        "2",
+        ["Workshop"],
+        "2026-03-16T12:00:00.000000+01:00",
+        "2026-03-16T13:00:00.000000+01:00",
+      ),
+    ]);
+
+    await syncTimingForUser("user-1", {
+      trigger: "manual",
+      fetchImpl,
+      now: NOW,
+    });
+
+    const work = txMock.timeEntry.createMany.mock.calls[0][0].data;
+    expect(work.map((row: { projectPath: string }) => row.projectPath)).toEqual(
+      ["Workshop"],
+    );
+    const personal = txMock.personalEntry.createMany.mock.calls[0][0].data;
+    expect(
+      personal.map((row: { projectPath: string }) => row.projectPath),
+    ).toEqual(["Work ▸ Firma"]);
   });
 
   it("schreibt bei API-Fehlern nichts und protokolliert FAILED ohne Token", async () => {
@@ -281,7 +403,7 @@ describe("syncTimingForUser", () => {
   });
 
   it("vermerkt in Timing gelöschte Tage einer Timewarp-Abwesenheit als unterdrückt", async () => {
-    txMock.timeEntry.findMany.mockResolvedValue([
+    workRows([
       {
         id: "db-vacation",
         externalId: "/time-entries/vac",
@@ -325,7 +447,7 @@ describe("syncTimingForUser", () => {
     prismaMock.timingIntegration.findUnique.mockResolvedValue(
       integration({ projectRoots: ["Work"] }),
     );
-    txMock.timeEntry.findMany.mockResolvedValue([
+    workRows([
       {
         id: "db-vacation",
         externalId: "/time-entries/vac",

@@ -73,7 +73,6 @@ import {
 import { prisma } from "@/lib/prisma";
 import { dailyTargetHours } from "@/lib/reports/absences";
 import type { TimingApiTimeEntry, TimingClient } from "@/lib/timing/client";
-import { DEFAULT_PROJECT_ROOTS } from "@/lib/timing/constants";
 import {
   mapApiEntry,
   type SyncEntryData,
@@ -84,6 +83,7 @@ import { loadOfficialHolidays } from "@/services/holiday.service";
 import { overtimeService } from "@/services/overtime.service";
 import { getUserSettings } from "@/services/settings.service";
 import { timingClientForUser } from "@/services/timing-entries.service";
+import { getWorkRoots } from "@/services/work-roots.service";
 
 export { TIMEWARP_NOTE };
 
@@ -226,7 +226,7 @@ interface TimingSetup {
   projectRef: string | null;
   skippedReason: string | null;
   /**
-   * Projekt-Wurzeln des Timing-Syncs: Nur fremde Einträge darin werden
+   * Arbeits-Wurzeln, nach denen auch der Timing-Sync teilt: Nur fremde Einträge darin werden
    * verknüpft – alles andere würde der Timing-Sync als „in Timing gelöscht“
    * entfernen und den Tag unterdrücken
    */
@@ -245,12 +245,8 @@ async function prepareTiming(
     client = timing.client;
     tokenProblem = timing.problem;
   }
-  const timingSettings = await prisma.timingIntegration.findUnique({
-    where: { userId },
-    select: { projectRoots: true },
-  });
-  // Wie der Timing-Sync (getPublicTimingSettings): ohne Zeile die Standard-Wurzeln
-  const projectRoots = timingSettings?.projectRoots ?? DEFAULT_PROJECT_ROOTS;
+  // Dieselben Arbeits-Wurzeln wie der Timing-Sync
+  const projectRoots = await getWorkRoots(userId);
 
   if (!integration.writeToTiming) {
     return { client, projectRef: null, skippedReason: null, projectRoots };

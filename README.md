@@ -63,16 +63,20 @@ Statt JSON-Dateien zu exportieren, kann r-worktime deine Zeiteinträge direkt ü
 2. In Timing unter [Integrations → API Keys](https://web.timingapp.com/integrations/tokens)
    einen persönlichen API-Key erzeugen.
 3. In r-worktime unter **Einstellungen → Timing-Sync** (`/settings/timing`) den Key
-   speichern, „Verbindung testen“ klicken, Projekt-Wurzeln festlegen und Auto-Sync
-   einschalten.
+   speichern, „Verbindung testen“ klicken und Auto-Sync einschalten. Welche Projekte
+   Arbeit sind, steht unter **Einstellungen → Erfassung & API** (Arbeits-Wurzeln).
 
 **Was abgeglichen wird**
 
-- Nur Einträge aus den konfigurierten Projekt-Wurzeln (Default `Work`). Der Vergleich
-  läuft segmentweise: `Work` passt auf `Work ▸ Kunde A`, aber nicht auf `Workshop`.
-  Einträge ohne Projekt und laufende Timer werden ignoriert. Liegen Urlaubs- oder
-  Krankheitsprojekte außerhalb dieser Wurzeln, nimm sie als eigene Wurzel auf – sonst
-  fehlen sie im Überstundensaldo.
+- Der Sync zeichnet alle abgeschlossenen Einträge auf; laufende Timer bleiben außen vor.
+  Ob ein Eintrag Arbeit ist, entscheiden die Arbeits-Wurzeln aus **Erfassung & API**
+  (Default `Work`), dieselbe Regel wie bei der direkten Erfassung. Der Vergleich läuft
+  segmentweise: `Work` passt auf `Work ▸ Kunde A`, aber nicht auf `Workshop`.
+- Einträge unter den Wurzeln landen als Arbeitszeit im Saldo, alle anderen (auch ohne
+  Projekt) als private Zeit. Liegen Urlaubs- oder Krankheitsprojekte außerhalb der
+  Wurzeln, nimm sie als eigene Wurzel auf – sonst fehlen sie im Überstundensaldo.
+- Private Einträge, die schon von Hand oder aus einer anderen Quelle mit derselben
+  Timing-ID existieren, überschreibt der Sync nicht; er zählt sie als Konflikt.
 - Jeder Lauf holt ein rollierendes Fenster (Default: die letzten 35 Tage, in
   Europe/Berlin-Kalendertagen) vollständig neu und vergleicht es mit der Datenbank:
   neue Einträge werden angelegt, geänderte aktualisiert, in Timing gelöschte entfernt.

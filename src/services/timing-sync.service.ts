@@ -18,9 +18,14 @@ import { MAX_SYNC_WINDOW_DAYS } from "@/lib/timing/constants";
 import {
   type FilterStats,
   filterAndMapEntries,
+  toPersonalRow,
   toSyncEntryRow,
 } from "@/lib/timing/mapping";
-import { type ExistingEntry, planSync } from "@/lib/timing/plan-sync";
+import {
+  type ExistingEntry,
+  planPersonalSync,
+  planSync,
+} from "@/lib/timing/plan-sync";
 import {
   type HolidayPushStats,
   pushHolidaysToTiming,
@@ -30,6 +35,7 @@ import {
   pushPendingSickEntries,
   type SickPushStats,
 } from "@/services/sick-timing.service";
+import { getWorkRoots } from "@/services/work-roots.service";
 
 export const SYNC_STATUS_SUCCESS = "SUCCESS";
 export const SYNC_STATUS_FAILED = "FAILED";
@@ -55,6 +61,15 @@ export interface SyncStats {
   deleted: number;
   replacedFileImports: number;
   conflicts: number;
+  /** Private Einträge (außerhalb der Arbeits-Wurzeln); fehlt in alten Läufen */
+  personal?: {
+    kept: number;
+    created: number;
+    updated: number;
+    unchanged: number;
+    deleted: number;
+    conflicts: number;
+  };
   /** Feiertage nach Timing; null, wenn ausgeschaltet */
   holidays: HolidayPushStats | null;
   /** Krank-Einträge nach Timing; null ohne Krank-Projekt */
@@ -172,6 +187,7 @@ async function runSync(
 
   // Erst vollständig laden – bricht ein Abschnitt ab, wird nichts geschrieben.
   const client = createTimingClient({ token, fetchImpl: options.fetchImpl });
+  const roots = await getWorkRoots(userId);
 
   // Vor dem Abruf: neue Feiertags-Einträge in Timing gelten im selben Lauf
   // schon als verknüpft. Fehler hier brechen den Sync nicht ab.
@@ -199,7 +215,7 @@ async function runSync(
   try {
     sick = await pushPendingSickEntries(
       userId,
-      integration,
+      { ...integration, projectRoots: roots },
       client,
       options.now,
     );
@@ -214,10 +230,12 @@ async function runSync(
   }
 
   const raw = await client.listTimeEntries(range);
-  const { entries, stats: filterStats } = filterAndMapEntries(
-    raw,
-    integration.projectRoots,
-  );
+  // Der Sync zeichnet alles auf; was Arbeit ist, sagen die Arbeits-Wurzeln von worktime
+  const {
+    entries,
+    personal,
+    stats: filterStats,
+  } = filterAndMapEntries(raw, roots);
   const incomingIds = entries.map((entry) => entry.externalId);
   // Alle IDs, die Timing im Zeitraum noch kennt (auch außerhalb der Wurzeln)
   const stillInTiming = new Set(
@@ -266,6 +284,7 @@ async function runSync(
         rows.map(({ absenceId: _absenceId, ...row }) => toExistingEntry(row)),
         entries,
         range,
+        personal.map((entry) => entry.dateKey),
       );
 
       // In Timing gelöschte Tage einer Timewarp-Abwesenheit: als unterdrückt
@@ -304,7 +323,89 @@ async function runSync(
           })),
         });
       }
-      return result;
+
+      // Private Einträge: alles außerhalb der Arbeits-Wurzeln. Hängt die
+      // Timing-ID noch an einer Arbeitszeile, wechselte der Eintrag die
+      // Tabelle (alte Sync-Zeile außerhalb des Fensters: weg) oder ist mit
+      // Feiertag, Abwesenheit oder Krankmeldung verknüpft (dann nicht doppelt)
+      const workWithPersonalIds = await tx.timeEntry.findMany({
+        where: {
+          userId,
+          externalId: { in: personal.map((entry) => entry.externalId) },
+        },
+        select: { id: true, externalId: true, source: true, absenceId: true },
+      });
+      const movedWorkIds: string[] = [];
+      const linkedInWork = new Set<string>();
+      for (const row of workWithPersonalIds) {
+        if (row.source === EntrySource.TIMING_SYNC && !row.absenceId) {
+          movedWorkIds.push(row.id);
+        } else if (row.externalId) {
+          linkedInWork.add(row.externalId);
+        }
+      }
+      if (movedWorkIds.length > 0) {
+        await tx.timeEntry.deleteMany({
+          where: { userId, id: { in: movedWorkIds } },
+        });
+      }
+      const personalIncoming = personal.filter(
+        (entry) => !linkedInWork.has(entry.externalId),
+      );
+      const personalIds = personalIncoming.map((entry) => entry.externalId);
+      const lookupIds = [...personalIds, ...incomingIds];
+      const personalRows = await tx.personalEntry.findMany({
+        where: {
+          userId,
+          OR: [
+            {
+              source: EntrySource.TIMING_SYNC,
+              date: {
+                gte: berlinDayStart(range.from),
+                lte: berlinDayStart(range.to),
+              },
+            },
+            ...(lookupIds.length > 0
+              ? [{ externalId: { in: lookupIds } }]
+              : []),
+          ],
+        },
+      });
+      const personalPlan = planPersonalSync(
+        personalRows.map((row) => ({
+          ...row,
+          dateKey: dateKeyFromDbDate(row.date),
+          duration: Number(row.duration),
+        })),
+        personalIncoming,
+        range,
+        new Set(incomingIds),
+      );
+      if (personalPlan.delete.length > 0) {
+        await tx.personalEntry.deleteMany({
+          where: { userId, id: { in: personalPlan.delete } },
+        });
+      }
+      for (const { id, data } of personalPlan.update) {
+        await tx.personalEntry.update({
+          where: { id },
+          data: toPersonalRow(data),
+        });
+      }
+      if (personalPlan.create.length > 0) {
+        await tx.personalEntry.createMany({
+          data: personalPlan.create.map((entry) => ({
+            userId,
+            ...toPersonalRow(entry),
+          })),
+        });
+      }
+      return {
+        ...result,
+        delete: [...result.delete, ...movedWorkIds],
+        personal: personalPlan,
+        personalKept: personalIncoming.length,
+      };
     },
     { timeout: TRANSACTION_TIMEOUT_MS, maxWait: 10_000 },
   );
@@ -322,6 +423,14 @@ async function runSync(
     deleted: plan.delete.length,
     replacedFileImports: plan.replaceFileImports.length,
     conflicts: plan.conflicts.length,
+    personal: {
+      kept: plan.personalKept,
+      created: plan.personal.create.length,
+      updated: plan.personal.update.length,
+      unchanged: plan.personal.unchanged,
+      deleted: plan.personal.delete.length,
+      conflicts: plan.personal.conflicts.length,
+    },
     holidays,
     sick,
     durationMs: Date.now() - startedAt,

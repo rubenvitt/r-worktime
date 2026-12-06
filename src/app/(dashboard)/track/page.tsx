@@ -555,7 +555,7 @@ function DayEntries({ day }: { day: string }) {
               <div className="text-sm tabular-nums">
                 {formatDuration(entry.minutes)}
               </div>
-              {entry.kind === "personal" || entry.source === "MANUAL" ? (
+              {entry.source === "MANUAL" ? (
                 <Button
                   type="button"
                   variant="ghost"

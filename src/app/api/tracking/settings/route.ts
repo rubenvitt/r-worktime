@@ -4,7 +4,7 @@ import { aiSuggestionsEnabled } from "@/services/entry-suggestion.service";
 import { getWorkRoots, setWorkRoots } from "@/services/tracking.service";
 
 const settingsSchema = z.object({
-  workProjectRoots: z.array(z.string().max(200)).max(20),
+  workProjectRoots: z.array(z.string().max(500)).max(50),
 });
 
 export const GET = withSessionUser(async (userId) => ({
