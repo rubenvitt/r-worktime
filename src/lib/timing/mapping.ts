@@ -21,6 +21,21 @@ export interface SyncEntryData {
   billingStatus: string | null;
 }
 
+/**
+ * Privater Eintrag aus Timing: alles außerhalb der Arbeits-Wurzeln, auch ohne
+ * Projekt (worktime zählt jeden Pfad außerhalb der Wurzeln als privat).
+ */
+export interface PersonalSyncData {
+  externalId: string;
+  dateKey: string;
+  startTime: Date;
+  endTime: Date;
+  duration: number;
+  title: string | null;
+  notes: string | null;
+  projectPath: string | null;
+}
+
 export type SkipReason = "running" | "noProject" | "outsideRoots" | "invalid";
 
 export type MapResult =
@@ -50,20 +65,9 @@ export function mapApiEntry(
     return { kept: false, reason: "outsideRoots" };
   }
 
-  if (typeof entry.self !== "string" || !entry.self || !entry.end_date) {
-    return { kept: false, reason: "invalid" };
-  }
-  const startTime = new Date(entry.start_date);
-  const endTime = new Date(entry.end_date);
-  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
-    return { kept: false, reason: "invalid" };
-  }
-
-  const seconds =
-    typeof entry.duration === "number" && Number.isFinite(entry.duration)
-      ? entry.duration
-      : (endTime.getTime() - startTime.getTime()) / 1000;
-  if (seconds < 0) return { kept: false, reason: "invalid" };
+  const times = entryTimes(entry);
+  if (!times) return { kept: false, reason: "invalid" };
+  const { externalId, startTime, endTime, seconds } = times;
 
   const title = entry.title?.trim() || null;
   const notes = entry.notes?.trim() || null;
@@ -71,7 +75,7 @@ export function mapApiEntry(
   return {
     kept: true,
     entry: {
-      externalId: entry.self,
+      externalId,
       dateKey: berlinDateKey(startTime),
       startTime,
       endTime,
@@ -87,16 +91,63 @@ export function mapApiEntry(
   };
 }
 
+/** ID, Zeiten und Dauer eines abgeschlossenen Eintrags; null, wenn etwas fehlt. */
+function entryTimes(entry: TimingApiTimeEntry) {
+  if (typeof entry.self !== "string" || !entry.self || !entry.end_date) {
+    return null;
+  }
+  const startTime = new Date(entry.start_date);
+  const endTime = new Date(entry.end_date);
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+    return null;
+  }
+  const seconds =
+    typeof entry.duration === "number" && Number.isFinite(entry.duration)
+      ? entry.duration
+      : (endTime.getTime() - startTime.getTime()) / 1000;
+  if (seconds < 0) return null;
+  return { externalId: entry.self, startTime, endTime, seconds };
+}
+
+/** Privater Eintrag oder null (läuft noch, gehört zur Arbeit, ungültig). */
+export function mapPersonalEntry(
+  entry: TimingApiTimeEntry,
+  projectRoots: string[],
+): PersonalSyncData | null {
+  if (entry.is_running) return null;
+  const chain = entry.project?.title_chain;
+  const projectPath =
+    (Array.isArray(chain) ? joinTitleChain(chain) : "") || null;
+  if (projectPath && matchesProjectRoot(projectPath, projectRoots)) return null;
+  const times = entryTimes(entry);
+  if (!times) return null;
+  return {
+    externalId: times.externalId,
+    dateKey: berlinDateKey(times.startTime),
+    startTime: times.startTime,
+    endTime: times.endTime,
+    duration: roundHours(times.seconds / 3600),
+    title: entry.title?.trim() || null,
+    notes: entry.notes?.trim() || null,
+    projectPath,
+  };
+}
+
 export function filterAndMapEntries(
   entries: TimingApiTimeEntry[],
   projectRoots: string[],
-): { entries: SyncEntryData[]; stats: FilterStats } {
+): {
+  entries: SyncEntryData[];
+  personal: PersonalSyncData[];
+  stats: FilterStats;
+} {
   const stats: FilterStats = {
     fetched: entries.length,
     kept: 0,
     skipped: { running: 0, noProject: 0, outsideRoots: 0, invalid: 0 },
   };
   const kept: SyncEntryData[] = [];
+  const personal: PersonalSyncData[] = [];
 
   for (const entry of entries) {
     const result = mapApiEntry(entry, projectRoots);
@@ -105,9 +156,28 @@ export function filterAndMapEntries(
       stats.kept++;
     } else {
       stats.skipped[result.reason]++;
+      if (result.reason === "outsideRoots" || result.reason === "noProject") {
+        const data = mapPersonalEntry(entry, projectRoots);
+        if (data) personal.push(data);
+      }
     }
   }
-  return { entries: kept, stats };
+  return { entries: kept, personal, stats };
+}
+
+/** Felder des privaten Eintrags, wie der Timing-Sync sie schreibt (ohne userId). */
+export function toPersonalRow(entry: PersonalSyncData) {
+  return {
+    date: berlinDayStart(entry.dateKey),
+    startTime: entry.startTime,
+    endTime: entry.endTime,
+    duration: entry.duration,
+    title: entry.title,
+    notes: entry.notes,
+    projectPath: entry.projectPath,
+    externalId: entry.externalId,
+    source: EntrySource.TIMING_SYNC,
+  };
 }
 
 /** Felder des lokalen Eintrags, wie der Timing-Sync sie schreibt (ohne userId). */

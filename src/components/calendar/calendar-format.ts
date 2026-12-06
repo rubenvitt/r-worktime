@@ -126,7 +126,7 @@ export function suggestVacationProject(
 }
 
 /**
- * Liegt das Urlaubsprojekt außerhalb der Projekt-Wurzeln des Timing-Syncs?
+ * Liegt das Urlaubsprojekt außerhalb der Arbeits-Wurzeln (Einstellungen → Erfassung)?
  * Dann kommen vorhandene Urlaube darin nicht über den Timing-Sync nach
  * r-worktime, und der Abgleich verknüpft sie nicht (er trägt nur lokal ein).
  */

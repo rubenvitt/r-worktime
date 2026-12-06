@@ -10,7 +10,7 @@ import {
   PanelFooter,
   PanelHeader,
 } from "@/components/app/panel";
-import { useTimingSettings } from "@/components/timing/use-timing";
+import { useWorkRoots } from "@/components/tracking/use-tracking";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -76,9 +76,9 @@ export function CalendarSyncSettingsCard({
   // Ohne Token liefert die Route 409 → null
   const timingConnected = settings.timingConnected && projects.data !== null;
 
-  // Projekt außerhalb der Wurzeln des Timing-Syncs: Hinweis
-  const timingSettings = useTimingSettings();
-  const roots = timingSettings.data?.projectRoots ?? null;
+  // Projekt außerhalb der Arbeits-Wurzeln: Hinweis
+  const workRoots = useWorkRoots();
+  const roots = workRoots.data?.workProjectRoots ?? null;
   const selectedPath =
     projectList.find((project) => project.id === projectId)?.path ?? null;
   const outsideRoots =
@@ -184,12 +184,12 @@ export function CalendarSyncSettingsCard({
               </p>
               {outsideRoots ? (
                 <p className="max-w-prose text-[13px] text-warning">
-                  Das Projekt liegt außerhalb der Projekt-Wurzeln des
-                  Timing-Syncs ({roots?.join(", ") || "keine"}). Vorhandene
-                  Urlaube darin kommen dann nicht nach r-worktime, der Abgleich
+                  Das Projekt liegt außerhalb der Arbeits-Wurzeln (
+                  {roots?.join(", ") || "keine"}). Vorhandene Urlaube darin
+                  zählen dann als private Zeit, nicht als Urlaub; der Abgleich
                   trägt solche Tage nur hier ein.{" "}
                   <Link
-                    href="/settings/timing"
+                    href="/settings/tracking"
                     className="font-medium underline-offset-4 hover:underline"
                   >
                     Wurzeln anpassen

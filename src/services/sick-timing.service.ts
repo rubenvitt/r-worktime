@@ -26,6 +26,7 @@ import {
   startedSickEntries,
 } from "@/lib/timing/sick";
 import { timingClientForUser } from "@/services/timing-entries.service";
+import { getWorkRoots } from "@/services/work-roots.service";
 
 export interface SickPushStats {
   /** Begonnene Krank-Einträge ohne Timing-ID */
@@ -303,7 +304,6 @@ export async function pushPendingSickEntriesNow(
         apiTokenEnc: true,
         sickProjectId: true,
         sickSince: true,
-        projectRoots: true,
       },
     });
     if (!integration?.apiTokenEnc || !integration.sickProjectId) return null;
@@ -319,7 +319,7 @@ export async function pushPendingSickEntriesNow(
     }
     const stats = await pushPendingSickEntries(
       userId,
-      integration,
+      { ...integration, projectRoots: await getWorkRoots(userId) },
       timing.client,
       now,
     );
