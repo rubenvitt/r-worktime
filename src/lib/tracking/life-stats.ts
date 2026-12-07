@@ -139,3 +139,95 @@ export function weeklyTotals(
   }
   return weeks;
 }
+
+/** Ziel aus Zunder, wie worktime es speichert */
+export interface GoalMirror {
+  id: string;
+  name: string;
+  emoji: string | null;
+  lead: string | null;
+  leadPerWeek: number | null;
+  state: string;
+  startsOn: string | null;
+  endsOn: string | null;
+  rank: string | null;
+  projects: string[];
+  /** Züge je ISO-Woche, z. B. { "2026-W49": 3 } */
+  doneByWeek: Record<string, number>;
+}
+
+export interface GoalWeek {
+  id: string;
+  name: string;
+  emoji: string | null;
+  lead: string | null;
+  leadPerWeek: number | null;
+  /** Züge in der Woche */
+  done: number;
+  /** Ist-Zeit auf den Projekten des Ziels (genauer Pfad, wie Zunder zählt) */
+  minutes: number;
+  /** Bereich mit der meisten Zeit, sonst der des ersten Projekts; NO_AREA ohne */
+  areaKey: string;
+  hasProjects: boolean;
+}
+
+/**
+ * Ziele einer Woche: aktive, deren Zeitraum die Woche berührt, und abgeschlossene,
+ * die in der Woche Züge hatten. Sortiert nach rank (fehlend zuletzt), dann Name.
+ */
+export function goalsOfWeek(
+  goals: GoalMirror[],
+  entries: LifeEntry[],
+  areaOf: (projectPath: string | null) => string | null,
+  monday: string,
+  weekKey: string,
+): GoalWeek[] {
+  const sunday = shiftDateKey(monday, 6);
+  const byPath = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.date < monday || entry.date > sunday) continue;
+    if (!entry.projectPath || !countsAsLifeTime(entry)) continue;
+    byPath.set(
+      entry.projectPath,
+      (byPath.get(entry.projectPath) ?? 0) + entry.minutes,
+    );
+  }
+  return goals
+    .filter((goal) => {
+      const done = goal.doneByWeek[weekKey] ?? 0;
+      const inRange =
+        (!goal.startsOn || goal.startsOn <= sunday) &&
+        (!goal.endsOn || goal.endsOn >= monday);
+      return (goal.state === "active" && inRange) || done > 0;
+    })
+    .sort(
+      (a, b) =>
+        (a.rank === null ? 1 : 0) - (b.rank === null ? 1 : 0) ||
+        (a.rank ?? "").localeCompare(b.rank ?? "") ||
+        a.name.localeCompare(b.name),
+    )
+    .map((goal) => {
+      const projects = [...new Set(goal.projects)];
+      const areaMinutes = new Map<string, number>();
+      let minutes = 0;
+      for (const path of projects) {
+        const value = byPath.get(path) ?? 0;
+        minutes += value;
+        const area = areaOf(path);
+        if (area) areaMinutes.set(area, (areaMinutes.get(area) ?? 0) + value);
+      }
+      const ranked = [...areaMinutes.entries()].sort((a, b) => b[1] - a[1]);
+      const firstArea = projects.map(areaOf).find((area) => area !== null);
+      return {
+        id: goal.id,
+        name: goal.name,
+        emoji: goal.emoji,
+        lead: goal.lead,
+        leadPerWeek: goal.leadPerWeek,
+        done: goal.doneByWeek[weekKey] ?? 0,
+        minutes,
+        areaKey: (ranked[0]?.[1] ? ranked[0][0] : firstArea) ?? NO_AREA,
+        hasProjects: projects.length > 0,
+      };
+    });
+}

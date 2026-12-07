@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EntryType } from "@/types/database";
 import {
   countsAsLifeTime,
+  type GoalMirror,
+  goalsOfWeek,
   type LifeEntry,
   lifeWeek,
   NO_AREA,
@@ -106,5 +108,84 @@ describe("weeklyTotals", () => {
       { from: "2026-11-23", minutes: 60 },
       { from: "2026-11-30", minutes: 120 },
     ]);
+  });
+});
+
+describe("goalsOfWeek", () => {
+  const goal = (over: Partial<GoalMirror>): GoalMirror => ({
+    id: "g",
+    name: "Ziel",
+    emoji: null,
+    lead: null,
+    leadPerWeek: null,
+    state: "active",
+    startsOn: null,
+    endsOn: null,
+    rank: null,
+    projects: [],
+    doneByWeek: {},
+    ...over,
+  });
+  const entry = (date: string, minutes: number, projectPath: string) => ({
+    kind: "personal" as const,
+    type: null,
+    date,
+    minutes,
+    projectPath,
+    source: "MANUAL",
+  });
+  const areaOf = (path: string | null) =>
+    path?.startsWith("Privat ▸ Sport") ? "sport" : path ? "rest" : null;
+
+  it("zählt genaue Pfade der Woche und nimmt den Bereich mit der meisten Zeit", () => {
+    const [result] = goalsOfWeek(
+      [
+        goal({
+          projects: ["Privat ▸ Sport", "Privat ▸ Lesen", "Privat ▸ Sport"],
+          doneByWeek: { "2026-W49": 2 },
+          leadPerWeek: 3,
+        }),
+      ],
+      [
+        entry("2026-11-30", 60, "Privat ▸ Sport"),
+        entry("2026-12-01", 20, "Privat ▸ Lesen"),
+        // Unterprojekt zählt nicht, wie in Zunder
+        entry("2026-12-01", 15, "Privat ▸ Sport ▸ Laufen"),
+        // Vorwoche zählt nicht
+        entry("2026-11-29", 99, "Privat ▸ Sport"),
+      ],
+      areaOf,
+      MONDAY,
+      "2026-W49",
+    );
+    expect(result).toMatchObject({
+      done: 2,
+      minutes: 80,
+      areaKey: "sport",
+      leadPerWeek: 3,
+      hasProjects: true,
+    });
+  });
+
+  it("zeigt aktive Ziele im Zeitraum und abgeschlossene nur mit Zügen", () => {
+    const result = goalsOfWeek(
+      [
+        goal({ id: "später", startsOn: "2026-12-07" }),
+        goal({ id: "vorbei", endsOn: "2026-11-29" }),
+        goal({ id: "zu", state: "closed" }),
+        goal({
+          id: "zu-mit-zug",
+          state: "closed",
+          doneByWeek: { "2026-W49": 1 },
+        }),
+        goal({ id: "läuft", endsOn: "2026-11-30", rank: "a" }),
+      ],
+      [],
+      areaOf,
+      MONDAY,
+      "2026-W49",
+    );
+    expect(result.map((g) => g.id)).toEqual(["läuft", "zu-mit-zug"]);
+    expect(result[1]).toMatchObject({ areaKey: NO_AREA, hasProjects: false });
   });
 });

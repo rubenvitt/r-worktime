@@ -172,6 +172,15 @@ als Nachtrag, für Arbeit und Privates.
   fehlende Bereiche werden archiviert. Zugeordnet wird beim Projekt (Einstellungen →
   Erfassung & API, oder `areaId` am `PATCH`). Picker und Projektliste gruppieren danach.
   Abfrage: `GET /api/tracking/areas` (`?archived=1` mit archivierten).
+- **Ziele** (Tabelle `life_goals`) spiegeln die Zunder-Ziele. Zunder schickt die vollständige
+  Liste per `PUT /api/tracking/goals` mit `{"goals": [{"zunderGoalId", "name", "emoji", "lead",
+  "leadPerWeek", "state", "startsOn", "endsOn", "rank", "projects", "doneByWeek"}]}`; fehlende
+  Ziele werden gelöscht. Die Lebenszeit-Woche zeigt aktive Ziele (im Zeitraum) und
+  abgeschlossene mit Zügen in der Woche, gruppiert nach Bereich: Züge aus `doneByWeek`, Ist-Zeit
+  aus den Einträgen auf genau den Projektpfaden des Ziels (wie Zunders Zielstunden, ohne
+  Unterprojekte). Der Bereich folgt aus den Pfaden. Daten: `GET /api/tracking/life/goals?date=`.
+  Ziele gehören nicht ins Backup; Zunder schickt sie beim nächsten Start oder bei der nächsten
+  Änderung neu.
 - **Lebenszeit** (`/life`, Startseite) zeigt die Woche nach Bereich: Summe, Arbeit und
   Privat, je Bereich die Stunden mit dem Schnitt der vier Wochen davor, je Tag die größten
   Bereiche. Ein Bereich öffnet seinen Verlauf über zwölf Wochen und seine Projekte der letzten

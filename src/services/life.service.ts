@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { TrackingError } from "@/lib/tracking/errors";
 import {
   countsAsLifeTime,
+  type GoalWeek,
+  goalsOfWeek,
   type LifeWeek,
   lifeWeek,
   NO_AREA,
@@ -14,6 +16,7 @@ import {
 import { areaOfPath } from "@/lib/tracking/project-tree";
 import { unrecordedMinutes } from "@/services/activity.service";
 import { type LifeAreaInfo, listAreas } from "@/services/life-area.service";
+import { listGoals } from "@/services/life-goal.service";
 import { projectAreas } from "@/services/project.service";
 import { listEntries } from "@/services/tracking.service";
 
@@ -106,4 +109,20 @@ export async function getAreaStats(
     .map(([projectPath, minutes]) => ({ projectPath, minutes }))
     .sort((a, b) => b.minutes - a.minutes);
   return { area, weeks, projects };
+}
+
+/** Zunder-Ziele der Woche von `day` mit Zügen und Ist-Zeit. */
+export async function getLifeGoals(
+  userId: string,
+  day: string,
+): Promise<GoalWeek[]> {
+  const monday = mondayOf(day);
+  const { year, week } = isoWeekOf(monday);
+  const [goals, entries, areaOf] = await Promise.all([
+    listGoals(userId),
+    listEntries(userId, monday, shiftDateKey(monday, 6)),
+    areaResolver(userId),
+  ]);
+  const weekKey = `${year}-W${String(week).padStart(2, "0")}`;
+  return goalsOfWeek(goals, entries, areaOf, monday, weekKey);
 }
