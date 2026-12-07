@@ -8,6 +8,7 @@ import { isAbsenceKind } from "@/lib/absences/kinds";
 import { ADJUSTMENT_MARKER } from "@/lib/adjustment";
 import { isDateKey } from "@/lib/dates";
 import { joinTitleChain, splitProjectPath } from "@/lib/timing/project-path";
+import { MAX_AGENT_CONTEXT_CHARS } from "@/services/agent-context.service";
 
 // Hilfen für den Restore alter und neuer Backups (reine Funktionen, testbar).
 
@@ -73,6 +74,8 @@ export interface RestoredSettings {
   workDays: number[];
   annualVacationDays: number;
   workProjectRoots: string[];
+  /** Fehlt in älteren Backups: dann bleibt der bisherige Kontext */
+  agentContext?: string;
 }
 
 const DEFAULT_RESTORED_SETTINGS: RestoredSettings = {
@@ -132,6 +135,9 @@ export function settingsFromBackup(raw: unknown): RestoredSettings {
         ? annualVacationDays
         : DEFAULT_RESTORED_SETTINGS.annualVacationDays,
     workProjectRoots,
+    ...(typeof source.agentContext === "string"
+      ? { agentContext: source.agentContext.slice(0, MAX_AGENT_CONTEXT_CHARS) }
+      : {}),
   };
 }
 

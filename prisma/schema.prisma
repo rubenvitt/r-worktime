@@ -55,6 +55,7 @@ model UserSettings {
   workDays           Int[]    @default([1, 2, 3, 4, 5]) // 0=Sonntag, 1=Montag, ..., 6=Samstag
   annualVacationDays Decimal  @default(30) @db.Decimal(4, 1) // Jahresurlaubsanspruch in Tagen
   workProjectRoots   String[] @default(["Work"]) // Projektwurzeln der Arbeitszeit; alles andere ist privat
+  agentContext       String   @default("") // Regeln fürs Erfassen für KI-Assistenten (Markdown), MCP context_read/context_write
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

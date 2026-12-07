@@ -195,6 +195,11 @@ als Nachtrag, für Arbeit und Privates.
   App). Regeln hängen an der Projekt-ID, überstehen also Umbenennen und Verschieben; Liste und
   Löschen unter Einstellungen → Erfassung, API `GET/POST /api/tracking/rules`,
   `DELETE /api/tracking/rules/{id}`. Sie sind Teil des Backups.
+- **Regeln für Assistenten:** ein Markdown-Text unter Einstellungen → Erfassung & API
+  (höchstens 20.000 Zeichen) mit den eigenen Konventionen fürs Erfassen, etwa Mindeststunden,
+  Titel, Projekte und Billing. KI-Assistenten lesen ihn per MCP `context_read` und ersetzen ihn
+  nach Zustimmung per `context_write`. Er ist Teil des Backups; ein älteres Backup ohne ihn lässt
+  den bisherigen Text stehen.
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem
@@ -212,6 +217,7 @@ gespeichert wird der SHA-256-Hash). Mit `Authorization: Bearer <token>`:
 | GET / POST / DELETE | `/api/tracking/timer` | Status / starten / stoppen |
 | GET | `/api/tracking/projects` | bekannte Projektpfade |
 | GET | `/api/tracking/summary?from=&to=` | Minuten gesamt, nach Art, Ebene, Projekt |
+| GET / PUT | `/api/tracking/context` | Regeln für Assistenten lesen / ersetzen (`{ content }`) |
 
 Zeiten als ISO 8601 mit Offset (`2026-01-05T09:00:00+01:00`), Projektpfade mit ` ▸ `.
 

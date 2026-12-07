@@ -13,6 +13,16 @@ vi.mock("@/services/tracking.service", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...service,
 }));
+const context = vi.hoisted(() => ({
+  getAgentContext: vi.fn(async () => ({ content: "# Regeln" })),
+  setAgentContext: vi.fn(async (_userId: string, content: string) => ({
+    content,
+  })),
+}));
+vi.mock("@/services/agent-context.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...context,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
@@ -78,6 +88,27 @@ describe("handleRpc", () => {
       "u1",
       expect.objectContaining({ projectPath: "Work ▸ A", title: null }),
     );
+  });
+
+  it("liest und ersetzt den Kontext", async () => {
+    const read = (await call("tools/call", {
+      name: "context_read",
+      arguments: {},
+    })) as { result: { content: { text: string }[] } };
+    expect(read.result.content[0].text).toContain("# Regeln");
+
+    await call("tools/call", {
+      name: "context_write",
+      arguments: { content: "# Neu" },
+    });
+    expect(context.setAgentContext).toHaveBeenCalledWith("u1", "# Neu");
+
+    const tooLong = (await call("tools/call", {
+      name: "context_write",
+      arguments: { content: "x".repeat(20_001) },
+    })) as { result: { isError: boolean } };
+    expect(tooLong.result.isError).toBe(true);
+    expect(context.setAgentContext).toHaveBeenCalledTimes(1);
   });
 
   it("meldet ungültige Argumente als Werkzeugfehler", async () => {
