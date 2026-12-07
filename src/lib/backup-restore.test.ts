@@ -77,6 +77,13 @@ describe("keepMissingSyncFields", () => {
 });
 
 describe("settingsFromBackup", () => {
+  it("übernimmt den Kontext nur, wenn das Backup einen hat", () => {
+    expect(settingsFromBackup({ agentContext: "# Regeln" }).agentContext).toBe(
+      "# Regeln",
+    );
+    expect(settingsFromBackup({})).not.toHaveProperty("agentContext");
+  });
+
   it("akzeptiert alte Backups und ignoriert entfernte Felder", () => {
     const legacy = {
       id: "s1",

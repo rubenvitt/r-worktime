@@ -279,3 +279,19 @@ export function useDeleteCaptureRule() {
     request(`/api/tracking/rules/${id}`, json("DELETE")),
   );
 }
+
+export function useAgentContext() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "context"],
+    queryFn: () => request<{ content: string }>("/api/tracking/context"),
+  });
+}
+
+export function useSaveAgentContext() {
+  return useTrackingMutation((content: string) =>
+    request<{ content: string }>(
+      "/api/tracking/context",
+      json("PUT", { content }),
+    ),
+  );
+}

@@ -10,6 +10,7 @@ import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { SettingsNav } from "@/components/app/settings-nav";
 import { ProjectsPanel } from "@/components/tracking/projects-panel";
 import {
+  useAgentContext,
   useApiTokens,
   useCaptureRules,
   useCreateApiToken,
@@ -17,11 +18,13 @@ import {
   useDeleteCaptureRule,
   useDisconnectOAuth,
   useOAuthConnections,
+  useSaveAgentContext,
 } from "@/components/tracking/use-tracking";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp } from "@/lib/format";
 
 function ApiTokensPanel() {
@@ -278,6 +281,83 @@ function CaptureRulesPanel() {
   );
 }
 
+// saved folgt dem Server, content ist der Entwurf: ein Refetch überschreibt nie Ungespeichertes
+function AgentContextForm({ saved }: { saved: string }) {
+  const save = useSaveAgentContext();
+  const [content, setContent] = useState(saved);
+
+  const handleSave = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate(content, {
+      onSuccess: () => toast.success("Regeln gespeichert"),
+      onError: (error) => toast.error(error.message),
+    });
+  };
+
+  return (
+    <form className="space-y-3" onSubmit={handleSave}>
+      <Label htmlFor="agent-context" className="sr-only">
+        Regeln
+      </Label>
+      <Textarea
+        id="agent-context"
+        rows={14}
+        maxLength={20_000}
+        placeholder="z. B. Mindeststunden pro Tag, Titel- und Projektregeln, was privat ohne Rückfrage eingetragen werden darf"
+        className="font-mono text-xs"
+        value={content}
+        onChange={(event) => setContent(event.target.value)}
+      />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] text-muted-foreground tabular-nums">
+          {content.length.toLocaleString("de-DE")} / 20.000 Zeichen
+        </span>
+        <Button
+          type="submit"
+          className="h-11 sm:h-9"
+          disabled={save.isPending || content === saved}
+        >
+          {save.isPending && (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          )}
+          Speichern
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function AgentContextPanel() {
+  const { data, isError } = useAgentContext();
+
+  return (
+    <Panel aria-labelledby="agent-context-title">
+      <PanelHeader
+        title={<span id="agent-context-title">Regeln für Assistenten</span>}
+      />
+      <PanelBody className="space-y-4">
+        <p className="max-w-prose text-[13px] text-muted-foreground">
+          KI-Assistenten lesen diesen Text über den MCP-Server, bevor sie Zeit
+          nachtragen, einen Timer starten oder deine Woche prüfen. Ändern dürfen
+          sie ihn nur, wenn du zustimmst. Markdown ist erlaubt.
+        </p>
+        {data ? (
+          <AgentContextForm saved={data.content} />
+        ) : isError ? (
+          <p className="text-[13px] text-destructive">
+            Die Regeln ließen sich nicht laden.
+          </p>
+        ) : (
+          <Loader2
+            className="size-4 animate-spin text-muted-foreground"
+            aria-label="Lädt"
+          />
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
 export default function TrackingSettingsPage() {
   return (
     <PageContainer width="form">
@@ -289,6 +369,7 @@ export default function TrackingSettingsPage() {
       <div className="space-y-6">
         <ProjectsPanel />
         <CaptureRulesPanel />
+        <AgentContextPanel />
         <OAuthConnectionsPanel />
         <ApiTokensPanel />
       </div>

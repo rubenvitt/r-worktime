@@ -8,6 +8,11 @@ import {
   listActivities,
 } from "@/services/activity.service";
 import {
+  agentContextSchema,
+  getAgentContext,
+  setAgentContext,
+} from "@/services/agent-context.service";
+import {
   createEntry,
   deleteEntry,
   entryInputSchema,
@@ -41,6 +46,21 @@ const TIMES_HINT =
   "Zeiten als ISO 8601 mit Offset, z. B. 2026-12-04T09:00:00+01:00. Projektpfade mit ' ▸ ' getrennt, z. B. 'Ehrenamt ▸ DRK'. Pfade unter einer Arbeits-Wurzel (Standard 'Work') zählen als Arbeitszeit und für Überstunden, alles andere ist private Zeit.";
 
 const TOOLS: Tool[] = [
+  {
+    name: "context_read",
+    description:
+      "Regeln des Nutzers fürs Erfassen als Markdown (Mindeststunden, Titel, Projekte, Billing, Suchmuster, Kalender, Feiertage, Privates). Vor dem ersten Nachtragen, Timer oder Status einer Sitzung lesen; die Regeln gehen den Standards dieser Werkzeuge vor. Leer heißt: noch keine Regeln, dann nachfragen statt annehmen.",
+    schema: noArgs,
+    run: (userId) => getAgentContext(userId),
+  },
+  {
+    name: "context_write",
+    description:
+      "Ersetzt die Regeln des Nutzers fürs Erfassen vollständig durch content (Markdown, höchstens 20000 Zeichen). Nur nach ausdrücklicher Zustimmung des Nutzers zur gezeigten Änderung; vorher context_read und den ganzen Text zurückschreiben, nicht nur den geänderten Teil.",
+    schema: agentContextSchema,
+    run: (userId, { content }: z.infer<typeof agentContextSchema>) =>
+      setAgentContext(userId, content),
+  },
   {
     name: "time_entries_list",
     description:

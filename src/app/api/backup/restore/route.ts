@@ -174,6 +174,13 @@ export async function POST(request: NextRequest) {
 
     // Start transaction
     await prisma.$transaction(async (tx) => {
+      // Ersetzen löscht die Einstellungen; ältere Backups ohne Kontext behalten den bisherigen
+      const previousContext = (
+        await tx.userSettings.findUnique({
+          where: { userId: session.user.id },
+          select: { agentContext: true },
+        })
+      )?.agentContext;
       // Ohne „Einstellungen wiederherstellen“ bleiben die aktuellen Arbeits-Wurzeln
       const previousRoots = restoreSettings
         ? []
@@ -248,6 +255,7 @@ export async function POST(request: NextRequest) {
       if (restoreSettings && backupData.userData.settings) {
         try {
           const settings = settingsFromBackup(backupData.userData.settings);
+          settings.agentContext ??= previousContext;
           await tx.userSettings.upsert({
             where: { userId: session.user.id },
             create: { userId: session.user.id, ...settings },
