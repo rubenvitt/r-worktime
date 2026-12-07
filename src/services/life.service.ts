@@ -20,6 +20,7 @@ import {
   type NeglectedArea,
   NO_AREA,
   neglectedAreas,
+  type PhoenixWeek,
   type WeekByArea,
   type WeekTotal,
   weeklyByArea,
@@ -29,6 +30,7 @@ import { areaOfPath } from "@/lib/tracking/project-tree";
 import { unrecordedMinutes } from "@/services/activity.service";
 import { type LifeAreaInfo, listAreas } from "@/services/life-area.service";
 import { listGoals } from "@/services/life-goal.service";
+import { getPhoenixWeek } from "@/services/life-phoenix.service";
 import { projectAreas } from "@/services/project.service";
 import { listEntries } from "@/services/tracking.service";
 
@@ -38,6 +40,12 @@ export const AREA_WEEKS = 12;
 export const TREND_WEEKS = 52;
 /** Wochen, über die Muster (Tageszeiten, kurze Blöcke) gerechnet werden */
 export const PATTERN_WEEKS = 13;
+
+/** ISO-Woche von `day` als „JJJJ-Www“, wie Zunder sie schreibt. */
+export function isoWeekKey(day: string): string {
+  const { year, week } = isoWeekOf(day);
+  return `${year}-W${String(week).padStart(2, "0")}`;
+}
 
 export function mondayOf(key: string): string {
   if (!isDateKey(key)) throw new TrackingError("Ungültiges Datum", 400);
@@ -55,6 +63,8 @@ export interface LifeWeekView extends LifeWeek {
   areaList: LifeAreaInfo[];
   /** Minuten Aktivität ohne Eintrag je Tag der Woche */
   unrecorded: Record<string, number>;
+  /** Phönix der Woche aus Zunder, null ohne Feuer */
+  phoenix: PhoenixWeek | null;
 }
 
 /** Woche, in der `day` liegt, mit dem Schnitt der vier Wochen davor. */
@@ -64,13 +74,19 @@ export async function getLifeWeek(
 ): Promise<LifeWeekView> {
   const monday = mondayOf(day);
   const sunday = shiftDateKey(monday, 6);
-  const [entries, areaOf, areaList, unrecorded] = await Promise.all([
+  const [entries, areaOf, areaList, unrecorded, phoenix] = await Promise.all([
     listEntries(userId, shiftDateKey(monday, -28), sunday),
     areaResolver(userId),
     listAreas(userId, { includeArchived: true }),
     unrecordedMinutes(userId, monday, sunday),
+    getPhoenixWeek(userId, isoWeekKey(monday)),
   ]);
-  return { ...lifeWeek(entries, areaOf, monday), areaList, unrecorded };
+  return {
+    ...lifeWeek(entries, areaOf, monday),
+    areaList,
+    unrecorded,
+    phoenix,
+  };
 }
 
 export interface AreaStats {
@@ -133,14 +149,12 @@ export async function getLifeGoals(
   day: string,
 ): Promise<GoalWeek[]> {
   const monday = mondayOf(day);
-  const { year, week } = isoWeekOf(monday);
   const [goals, entries, areaOf] = await Promise.all([
     listGoals(userId),
     listEntries(userId, monday, shiftDateKey(monday, 6)),
     areaResolver(userId),
   ]);
-  const weekKey = `${year}-W${String(week).padStart(2, "0")}`;
-  return goalsOfWeek(goals, entries, areaOf, monday, weekKey);
+  return goalsOfWeek(goals, entries, areaOf, monday, isoWeekKey(monday));
 }
 
 export interface LifeInsights {

@@ -53,6 +53,14 @@ describe("reviewInput", () => {
         },
       ],
       goals: [],
+      phoenix: {
+        week: "2026-W49",
+        steps: 3,
+        stepsDone: 2,
+        flames: 2,
+        flamesDone: 1,
+        flameMinutes: 150,
+      },
       projects: [{ projectPath: "Work ▸ Kunde", minutes: 480 }],
       blocks: 10,
       shortBlocks: 4,
@@ -65,6 +73,9 @@ describe("reviewInput", () => {
     expect(text).toContain("deutlich über dem üblichen Umfang");
     expect(text).toContain("Arbeit | 8,0 h | 7,0 h");
     expect(text).toContain("Sport | 21 | 1,0 h");
+    expect(text).toContain(
+      "Feuer-Schritte 2 von 3 erledigt, Flammen 1 von 2 erledigt, Flammen-Zeit 2,5 h",
+    );
     expect(text).not.toContain("ohne Eintrag");
   });
 });

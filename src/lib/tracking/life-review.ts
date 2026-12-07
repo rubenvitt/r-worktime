@@ -5,6 +5,7 @@ import type {
   GoalWeek,
   LifeWeek,
   NeglectedArea,
+  PhoenixWeek,
   WeekByArea,
 } from "@/lib/tracking/life-stats";
 
@@ -26,6 +27,7 @@ export interface ReviewFacts {
   trendWeek: WeekByArea;
   neglected: NeglectedArea[];
   goals: GoalWeek[];
+  phoenix: PhoenixWeek | null;
   projects: Array<{ projectPath: string | null; minutes: number }>;
   shortBlocks: number;
   blocks: number;
@@ -70,6 +72,12 @@ export function reviewInput(facts: ReviewFacts): string {
         `${g.name} | ${g.done}${g.leadPerWeek !== null ? ` / ${g.leadPerWeek}` : ""} | ${g.hasProjects ? hours(g.minutes) : "–"}`,
     ),
     "</ziele>",
+    ...(facts.phoenix
+      ? [
+          "",
+          `Phönix: Feuer-Schritte ${facts.phoenix.stepsDone} von ${facts.phoenix.steps} erledigt, Flammen ${facts.phoenix.flamesDone} von ${facts.phoenix.flames} erledigt, Flammen-Zeit ${hours(facts.phoenix.flameMinutes)}`,
+        ]
+      : []),
     "",
     '<projekte format="Projektpfad | Zeit">',
     ...facts.projects

@@ -37,6 +37,7 @@ model User {
   captureRules  CaptureRule[]
   lifeGoals     LifeGoal[]
   lifeReviews   LifeReview[]
+  lifePhoenixWeeks LifePhoenixWeek[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
@@ -176,6 +177,24 @@ model LifeGoal {
 
   @@unique([userId, zunderGoalId])
   @@map("life_goals")
+}
+
+/// Phönix einer Woche aus Zunder: Feuer-Schritte und Flammen. Spiegel wie LifeGoal, deshalb nicht im Backup.
+model LifePhoenixWeek {
+  id           String   @id @default(cuid())
+  userId       String
+  week         String   // ISO-Woche, z. B. "2026-W49"
+  steps        Int
+  stepsDone    Int
+  flames       Int
+  flamesDone   Int
+  flameMinutes Int
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, week])
+  @@map("life_phoenix_weeks")
 }
 
 /// KI-Rückblick einer Woche. Nur ein Cache der berechneten Zahlen, deshalb nicht im Backup.
