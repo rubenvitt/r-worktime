@@ -4,6 +4,8 @@
 
 import type { LifeArea } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { areaOfPath } from "@/lib/tracking/project-tree";
+import { projectAreas } from "@/services/project.service";
 
 export interface LifeAreaInfo {
   id: string;
@@ -91,4 +93,17 @@ export async function syncZunderAreas(
     }
   });
   return listAreas(userId, { includeArchived: true });
+}
+
+/** Name des Lebensbereichs je Projektpfad (geerbt, archivierte eingeschlossen), sonst null. */
+export async function areaNameResolver(userId: string) {
+  const [areas, list] = await Promise.all([
+    projectAreas(prisma, userId),
+    listAreas(userId, { includeArchived: true }),
+  ]);
+  const names = new Map(list.map((area) => [area.id, area.name]));
+  return (path: string | null) => {
+    const id = areaOfPath(path, areas);
+    return id ? (names.get(id) ?? null) : null;
+  };
 }

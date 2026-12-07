@@ -14,6 +14,7 @@ import {
   areaLabel,
   lifeWeekHref,
   pct,
+  trackHref,
 } from "@/components/life/life-links";
 import { useLifeWeek } from "@/components/tracking/use-tracking";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -41,6 +42,8 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
   const dm = (key: string) => `${key.slice(8, 10)}.${key.slice(5, 7)}.`;
 
   const noArea = data?.areas.find((a) => a.key === NO_AREA)?.minutes ?? 0;
+  const gaps = Object.entries(data?.unrecorded ?? {}).filter(([, m]) => m > 0);
+  const unrecorded = gaps.reduce((sum, [, minutes]) => sum + minutes, 0);
 
   return (
     <>
@@ -98,9 +101,19 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
               hint={noArea > 0 ? "Projekten einen Bereich geben" : undefined}
               href={noArea > 0 ? "/settings/tracking" : undefined}
             />
+            <Stat
+              label="Unerfasst"
+              value={<Duration minutes={unrecorded} />}
+              tone={unrecorded > 0 ? "warning" : "neutral"}
+              hint={unrecorded > 0 ? "Aktivität ohne Eintrag" : undefined}
+              // der jüngste Tag mit Lücke: dort fällt Nachtragen am leichtesten
+              href={
+                unrecorded > 0 ? trackHref(gaps[gaps.length - 1][0]) : undefined
+              }
+            />
           </StatStrip>
 
-          {data.minutes === 0 && data.areas.length === 0 ? (
+          {data.minutes === 0 && data.areas.length === 0 && unrecorded === 0 ? (
             <Panel>
               <EmptyState
                 title="Keine Zeit in dieser Woche"
@@ -212,6 +225,15 @@ function DaysPanel({ data, today }: { data: WeekData; today: string }) {
                     style={{ width: pct(day.minutes, max) }}
                   />
                 </div>
+                {data.unrecorded[day.date] > 0 ? (
+                  <Link
+                    href={trackHref(day.date)}
+                    className="mt-1 inline-block text-xs text-warning underline underline-offset-2"
+                  >
+                    {formatDuration(data.unrecorded[day.date])} h Aktivität ohne
+                    Eintrag
+                  </Link>
+                ) : null}
                 {shown.length > 0 ? (
                   <p className="mt-1 truncate text-xs text-muted-foreground">
                     {shown

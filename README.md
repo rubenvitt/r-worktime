@@ -178,6 +178,9 @@ als Nachtrag, für Arbeit und Privates.
   vier Wochen. Gezählt werden private Einträge und Arbeit (`WORK`, `OVERTIME`); Urlaub, Krank,
   Feiertag, Überstundenabbau und der Anfangssaldo nicht. Daten: `GET /api/tracking/life?date=`
   und `GET /api/tracking/life/areas/{id}?date=` (`none` = ohne Bereich).
+- **Unerfasst:** Die Woche zählt je Tag die Aktivität ohne Eintrag (vom Agenten am Mac und
+  iPhone, Arbeit wie Privates) und verlinkt auf `/track?date=`, wo die Blöcke mit Vorschlag
+  samt Lebensbereich stehen.
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem
