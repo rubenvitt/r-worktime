@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { Duration } from "@/components/app/duration";
 import { EmptyState } from "@/components/app/empty-state";
 import { ErrorState } from "@/components/app/error-state";
@@ -27,7 +28,11 @@ import {
   shiftIsoWeek,
 } from "@/lib/dates";
 import { formatDateShort, formatDuration } from "@/lib/format";
-import { type GoalWeek, NO_AREA } from "@/lib/tracking/life-stats";
+import {
+  type GoalWeek,
+  NO_AREA,
+  type PhoenixWeek,
+} from "@/lib/tracking/life-stats";
 import type { LifeAreaInfo } from "@/services/life-area.service";
 
 export function LifeWeekView({ year, week }: { year: number; week: number }) {
@@ -136,6 +141,7 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
             </div>
           )}
           <GoalsPanel monday={monday} areas={data.areaList} />
+          {data.phoenix ? <PhoenixPanel phoenix={data.phoenix} /> : null}
           <LifeInsights monday={monday} areas={data.areaList} />
         </div>
       )}
@@ -315,6 +321,76 @@ function GoalsPanel({
         ))}
       </PanelBody>
     </Panel>
+  );
+}
+
+function PhoenixPanel({ phoenix }: { phoenix: PhoenixWeek }) {
+  return (
+    <Panel>
+      <PanelHeader title="Phönix" meta={`Feuer ${phoenix.week} aus Zunder`} />
+      <PanelBody flush>
+        <ul className="divide-y">
+          <ProgressRow
+            label="Feuer-Schritte"
+            done={phoenix.stepsDone}
+            total={phoenix.steps}
+          />
+          <ProgressRow
+            label="Flammen"
+            done={phoenix.flamesDone}
+            total={phoenix.flames}
+            extra={<Duration minutes={phoenix.flameMinutes} />}
+            extraLabel="Flammen-Zeit"
+          />
+        </ul>
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function ProgressRow({
+  label,
+  done,
+  total,
+  extra,
+  extraLabel,
+}: {
+  label: string;
+  done: number;
+  total: number;
+  extra?: ReactNode;
+  extraLabel?: string;
+}) {
+  if (total === 0) return null;
+  const reached = done >= total;
+  return (
+    <li className="px-4 py-2.5">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="truncate">{label}</span>
+        <span className="shrink-0 text-right">
+          <span
+            className={reached ? "font-medium text-positive" : "font-medium"}
+          >
+            {done} / {total}
+          </span>
+          <span className="ml-1 text-xs text-muted-foreground">erledigt</span>
+          {extra ? (
+            <span
+              className="ml-3 text-xs text-muted-foreground"
+              title={extraLabel}
+            >
+              {extra}
+            </span>
+          ) : null}
+        </span>
+      </div>
+      <div aria-hidden="true" className="mt-1.5 h-1.5 rounded-full bg-muted">
+        <div
+          className={`h-full rounded-full ${reached ? "bg-positive" : "bg-primary"}`}
+          style={{ width: pct(done, total) }}
+        />
+      </div>
+    </li>
   );
 }
 

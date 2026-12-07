@@ -384,6 +384,18 @@ function fragmentation(lengths: number[]): Fragmentation {
 }
 
 /** Ziel aus Zunder, wie worktime es speichert */
+/** Phönix einer Woche aus Zunder: geplante Feuer-Schritte und Flammen (Deep-Work-Blöcke). */
+export interface PhoenixWeek {
+  /** ISO-Woche „JJJJ-Www“ */
+  week: string;
+  steps: number;
+  stepsDone: number;
+  flames: number;
+  flamesDone: number;
+  /** Beendete Flammen-Minuten der Flammen dieser Woche */
+  flameMinutes: number;
+}
+
 export interface GoalMirror {
   id: string;
   name: string;
