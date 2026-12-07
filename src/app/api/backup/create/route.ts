@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
       absences,
       projects,
       lifeAreas,
+      captureRules,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.user.id },
@@ -65,6 +66,11 @@ export async function POST(request: NextRequest) {
       prisma.lifeArea.findMany({
         where: { userId: session.user.id },
         orderBy: [{ sort: "asc" }, { name: "asc" }],
+      }),
+      prisma.captureRule.findMany({
+        where: { userId: session.user.id },
+        include: { project: { select: { path: true } } },
+        orderBy: [{ kind: "asc" }, { key: "asc" }],
       }),
     ]);
 
@@ -164,6 +170,12 @@ export async function POST(request: NextRequest) {
           sort: area.sort,
           zunderAreaId: area.zunderAreaId,
           archivedAt: area.archivedAt?.toISOString() ?? null,
+        })),
+        // Regeln für Vorschläge; ältere Backups haben dieses Feld nicht
+        captureRules: captureRules.map((rule) => ({
+          kind: rule.kind,
+          key: rule.key,
+          projectPath: rule.project.path,
         })),
         // Reisetag-Festlegungen; ältere Backups haben dieses Feld nicht
         travelDays: travelDays.map((day) => ({

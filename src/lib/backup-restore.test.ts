@@ -4,6 +4,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 import {
   absencesFromBackup,
+  captureRulesFromBackup,
   keepMissingSyncFields,
   lifeAreasFromBackup,
   personalEntriesFromBackup,
@@ -454,6 +455,29 @@ describe("projectsFromBackup mit Bereichen", () => {
       ["Sport", "a1"],
       ["Sport ▸ Laufen", "a2"],
       ["Sport ▸ Rad", null],
+    ]);
+  });
+});
+
+describe("captureRulesFromBackup", () => {
+  it("liefert null für ältere Backups ohne Regeln", () => {
+    expect(captureRulesFromBackup({ entries: [] })).toBeNull();
+  });
+
+  it("übernimmt gültige Regeln mit normalisiertem Pfad", () => {
+    expect(
+      captureRulesFromBackup({
+        captureRules: [
+          { kind: "host", key: " docs.example.test ", projectPath: "A ▸  B" },
+          { kind: "app", key: "Editor", projectPath: "A" },
+          { kind: "window", key: "x", projectPath: "A" },
+          { kind: "app", key: "", projectPath: "A" },
+          { kind: "app", key: "Mail", projectPath: "" },
+        ],
+      }),
+    ).toEqual([
+      { kind: "host", key: "docs.example.test", projectPath: "A ▸ B" },
+      { kind: "app", key: "Editor", projectPath: "A" },
     ]);
   });
 });

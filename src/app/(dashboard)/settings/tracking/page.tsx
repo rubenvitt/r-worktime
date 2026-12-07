@@ -11,8 +11,10 @@ import { SettingsNav } from "@/components/app/settings-nav";
 import { ProjectsPanel } from "@/components/tracking/projects-panel";
 import {
   useApiTokens,
+  useCaptureRules,
   useCreateApiToken,
   useDeleteApiToken,
+  useDeleteCaptureRule,
   useDisconnectOAuth,
   useOAuthConnections,
 } from "@/components/tracking/use-tracking";
@@ -218,6 +220,64 @@ function OAuthConnectionsPanel() {
   );
 }
 
+function CaptureRulesPanel() {
+  const { data: rules } = useCaptureRules();
+  const remove = useDeleteCaptureRule();
+
+  return (
+    <Panel aria-labelledby="capture-rules-title">
+      <PanelHeader
+        title={<span id="capture-rules-title">Regeln für Vorschläge</span>}
+      />
+      <PanelBody className="space-y-4">
+        <p className="max-w-prose text-[13px] text-muted-foreground">
+          Beim Nachtragen einer Aktivität in „Erfassen“ kannst du dir App oder
+          Website merken. Macht sie mehr als die Hälfte eines Blocks aus,
+          schlägt der Block danach dieses Projekt vor. Benennst du das Projekt
+          um oder verschiebst es, gilt die Regel weiter.
+        </p>
+        {rules?.length ? (
+          <ul className="divide-y rounded-md border">
+            {rules.map((rule) => (
+              <li key={rule.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">
+                    <span className="text-muted-foreground">
+                      {rule.kind === "host" ? "Website" : "App"}:
+                    </span>{" "}
+                    {rule.key}
+                  </p>
+                  <p className="truncate text-[13px] text-muted-foreground">
+                    → {rule.projectPath}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 sm:size-9"
+                  aria-label={`Regel ${rule.key} löschen`}
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate(rule.id, {
+                      onSuccess: () => toast.success("Regel gelöscht"),
+                      onError: (error) => toast.error(error.message),
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState className="px-0 py-2" title="Noch keine Regeln" />
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
 export default function TrackingSettingsPage() {
   return (
     <PageContainer width="form">
@@ -228,6 +288,7 @@ export default function TrackingSettingsPage() {
       />
       <div className="space-y-6">
         <ProjectsPanel />
+        <CaptureRulesPanel />
         <OAuthConnectionsPanel />
         <ApiTokensPanel />
       </div>

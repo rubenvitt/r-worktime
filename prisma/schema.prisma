@@ -34,6 +34,7 @@ model User {
   personalEntries PersonalEntry[]
   projects      Project[]
   lifeAreas     LifeArea[]
+  captureRules  CaptureRule[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
@@ -134,7 +135,7 @@ model Project {
   work        Boolean   @default(false) // Arbeits-Wurzel: das Projekt und alles darunter ist Arbeitszeit
   archivedAt  DateTime?
   timingPaths String[]  @default([]) // frühere Pfade aus Timing, die nach dem Umbenennen hierher zeigen
-  areaId      String?   // Lebensbereich, nur an Wurzelprojekten; Unterprojekte erben ihn
+  areaId      String?   // Lebensbereich auf jeder Ebene; ohne eigenen gilt der des nächsten Vorfahren
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -142,10 +143,29 @@ model Project {
   parent   Project?  @relation("ProjectTree", fields: [parentId], references: [id], onDelete: Cascade)
   children Project[] @relation("ProjectTree")
   area     LifeArea? @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  captureRules CaptureRule[]
 
   @@unique([userId, path])
   @@index([userId, parentId])
   @@map("projects")
+}
+
+/// Zuordnung aus einer Bestätigung in „Erfassen“: Aktivität mit dieser App oder diesem Host
+/// schlägt das Projekt vor. Zeigt auf die Projekt-ID, damit Umbenennen und Verschieben sie nicht brechen.
+model CaptureRule {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String   // "app" (App-Name) oder "host" (Host einer URL)
+  key       String
+  projectId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, key])
+  @@map("capture_rules")
 }
 
 /// Lebensbereich (z. B. Arbeit, Sport, Familie). Kommt aus Zunder (zunderAreaId)
