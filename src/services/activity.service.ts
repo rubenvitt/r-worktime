@@ -8,10 +8,12 @@ import {
   type ActivityBlock,
   activityBlocks,
   type HistoryEntry,
+  matchRule,
   suggestFromHistory,
   unrecordedByDay,
 } from "@/lib/tracking/activity-blocks";
 import { activityHours } from "@/lib/tracking/activity-hours";
+import { listRules } from "@/services/capture-rule.service";
 import { journalBetween } from "@/services/journal.service";
 import { areaNameResolver } from "@/services/life-area.service";
 import { listEntries, TrackingError } from "@/services/tracking.service";
@@ -199,24 +201,43 @@ export async function activityBlocksOfDay(
   day: string,
 ): Promise<ActivityBlock[]> {
   const { start, end } = dayRange(day, day);
-  const [spans, entries, history, journal, areaOf] = await Promise.all([
+  const [spans, entries, history, journal, areaOf, rules] = await Promise.all([
     activitySpans(userId, start, end),
     // Vortag dazu: Einträge über Mitternacht gehören zu ihrem Starttag
     listEntries(userId, shiftDateKey(day, -1), day),
     recentEntries(userId, day),
     journalBetween(userId, start, end),
     areaNameResolver(userId),
+    listRules(userId),
   ]);
   const covered = entries.map((entry) => ({
     start: new Date(entry.start),
     end: new Date(entry.end),
   }));
   return activityBlocks(spans, covered).map((block) => {
-    const suggestion = suggestFromHistory(block, history);
+    const fromHistory = suggestFromHistory(block, history);
+    const rule = matchRule(
+      spans,
+      {
+        start: new Date(block.start),
+        end: new Date(block.end),
+      },
+      rules,
+    );
+    // Regel bestimmt das Projekt; Titel und Notiz nur, wenn der Verlauf dasselbe Projekt meint
+    const suggestion = rule
+      ? fromHistory?.projectPath === rule.projectPath
+        ? fromHistory
+        : { title: null, notes: null, projectPath: rule.projectPath }
+      : fromHistory;
     return {
       ...block,
       suggestion: suggestion
-        ? { ...suggestion, area: areaOf(suggestion.projectPath) }
+        ? {
+            ...suggestion,
+            area: areaOf(suggestion.projectPath),
+            rule: rule?.key ?? null,
+          }
         : null,
       journal: journal
         .filter(

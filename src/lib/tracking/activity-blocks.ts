@@ -28,7 +28,15 @@ export interface ActivityBlock {
   apps: string[];
   /** Meistgesehene Fenstertitel oder Hosts, absteigend */
   labels: string[];
-  suggestion: (HistoryEntry & { area: string | null }) | null;
+  /** Meistbesuchte Hosts aus URLs, absteigend (Schlüssel für Regeln) */
+  hosts: string[];
+  suggestion:
+    | (HistoryEntry & {
+        area: string | null;
+        /** Schlüssel der Regel, aus der das Projekt kommt; null = aus dem Verlauf */
+        rule: string | null;
+      })
+    | null;
   /** Claude-Sessions laut Journal, die in den Block fallen */
   journal: JournalSnippet[];
 }
@@ -42,6 +50,16 @@ export interface JournalSnippet {
 }
 
 const MINUTE = 60_000;
+
+/** Host einer URL, sonst null. */
+export function hostOf(path: string | null): string | null {
+  if (!path) return null;
+  try {
+    return new URL(path).host || null;
+  } catch {
+    return null;
+  }
+}
 
 /** Host einer URL oder Dateiname eines Pfads, sonst null. */
 function shortPath(path: string | null): string | null {
@@ -112,6 +130,7 @@ export function activityBlocks(
     .map((piece) => {
       const apps = new Map<string, number>();
       const labels = new Map<string, number>();
+      const hosts = new Map<string, number>();
       for (const span of sorted) {
         const from = Math.max(span.start.getTime(), piece.start.getTime());
         const to = Math.min(span.end.getTime(), piece.end.getTime());
@@ -120,6 +139,8 @@ export function activityBlocks(
         apps.set(span.appName, (apps.get(span.appName) ?? 0) + seconds);
         const label = span.title?.trim() || shortPath(span.path);
         if (label) labels.set(label, (labels.get(label) ?? 0) + seconds);
+        const host = hostOf(span.path);
+        if (host) hosts.set(host, (hosts.get(host) ?? 0) + seconds);
       }
       return {
         start: piece.start.toISOString(),
@@ -129,6 +150,7 @@ export function activityBlocks(
         ),
         apps: topKeys(apps, 3),
         labels: topKeys(labels, 3),
+        hosts: topKeys(hosts, 3),
       };
     });
 }
@@ -221,4 +243,54 @@ export function unrecordedByDay(
     );
   }
   return result;
+}
+
+export type RuleKind = "app" | "host";
+
+export interface RuleRef {
+  kind: RuleKind;
+  key: string;
+  projectPath: string;
+}
+
+/**
+ * Regel, deren App oder Host mehr als die Hälfte der Aktivität im Block ausmacht.
+ * Hosts gehen vor Apps (ein Browser sagt wenig), sonst gewinnt der größere Anteil.
+ */
+export function matchRule<R extends RuleRef>(
+  spans: BlockSpan[],
+  block: Interval,
+  rules: R[],
+): R | null {
+  if (rules.length === 0) return null;
+  const seconds = new Map<string, number>();
+  let total = 0;
+  for (const span of spans) {
+    const from = Math.max(span.start.getTime(), block.start.getTime());
+    const to = Math.min(span.end.getTime(), block.end.getTime());
+    if (to <= from) continue;
+    const duration = (to - from) / 1000;
+    total += duration;
+    const app = `app:${span.appName}`;
+    seconds.set(app, (seconds.get(app) ?? 0) + duration);
+    const host = hostOf(span.path);
+    if (host)
+      seconds.set(
+        `host:${host}`,
+        (seconds.get(`host:${host}`) ?? 0) + duration,
+      );
+  }
+  if (total === 0) return null;
+  let best: R | null = null;
+  let bestRank = 0;
+  for (const rule of rules) {
+    const share = (seconds.get(`${rule.kind}:${rule.key}`) ?? 0) / total;
+    if (share <= 0.5) continue;
+    const rank = share + (rule.kind === "host" ? 1 : 0);
+    if (rank > bestRank) {
+      bestRank = rank;
+      best = rule;
+    }
+  }
+  return best;
 }

@@ -24,6 +24,7 @@ import {
   useCreateEntry,
   useDayEntries,
   useDeleteEntry,
+  useSaveCaptureRule,
   useStartTimer,
   useStopTimer,
   useSuggestEntry,
@@ -33,6 +34,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { berlinWallClock } from "@/lib/absence-range";
 import { berlinTodayKey, shiftDateKey } from "@/lib/dates";
 import { clock, formatDuration, formatTimeRange } from "@/lib/format";
@@ -243,19 +251,26 @@ const EMPTY_DRAFT: EntryDraft = {
  * Felder für einen neuen Eintrag. Mit onSaved (Aktivitätsblock) endet es nach dem
  * Speichern, ohne (Nachtragen) bleibt es offen für den nächsten Eintrag.
  */
+const NO_RULE = "none";
+
 function EntryFields({
   day,
   draft,
+  ruleKeys = [],
   onSaved,
   onCancel,
 }: {
   day: string;
   draft: EntryDraft;
+  /** Apps und Hosts des Aktivitätsblocks, die sich als Regel merken lassen */
+  ruleKeys?: Array<{ kind: "app" | "host"; key: string }>;
   onSaved?: () => void;
   onCancel?: () => void;
 }) {
   const id = useId();
   const create = useCreateEntry();
+  const saveRule = useSaveCaptureRule();
+  const [rule, setRule] = useState(NO_RULE);
   const suggest = useSuggestEntry();
   const { data: settings } = useWorkRoots();
   const [from, setFrom] = useState(draft.from);
@@ -286,6 +301,18 @@ function EntryFields({
           toast.success(
             `${entry.kind === "work" ? "Arbeitszeit" : "Private Zeit"} gespeichert`,
           );
+          const chosen = ruleKeys.find((k) => `${k.kind}:${k.key}` === rule);
+          if (chosen && entry.projectPath) {
+            // Promise statt mutate-Callbacks: onSaved schließt das Formular gleich danach
+            saveRule
+              .mutateAsync({ ...chosen, projectPath: entry.projectPath })
+              .then(() =>
+                toast.success(`Gemerkt: ${chosen.key} → ${entry.projectPath}`),
+              )
+              .catch((error: Error) =>
+                toast.error(`Regel nicht gemerkt: ${error.message}`),
+              );
+          }
           if (onSaved) return onSaved();
           setExact(undefined);
           setFrom(to);
@@ -341,6 +368,28 @@ function EntryFields({
         value={projectPath}
         onChange={setProjectPath}
       />
+      {ruleKeys.length > 0 ? (
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-rule`}>Für künftige Vorschläge merken</Label>
+          <Select value={rule} onValueChange={setRule}>
+            <SelectTrigger id={`${id}-rule`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_RULE}>Nicht merken</SelectItem>
+              {ruleKeys.map((k) => (
+                <SelectItem
+                  key={`${k.kind}:${k.key}`}
+                  value={`${k.kind}:${k.key}`}
+                >
+                  {k.kind === "host" ? "Website" : "App"}: {k.key} → dieses
+                  Projekt
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
       <div className="space-y-2">
         <Label htmlFor={`${id}-notes`}>Notiz</Label>
         <Input
@@ -439,6 +488,9 @@ function ActivityBlocks({ day }: { day: string }) {
                       {block.suggestion.area
                         ? ` · ${block.suggestion.area}`
                         : ""}
+                      {block.suggestion.rule
+                        ? ` · Regel: ${block.suggestion.rule}`
+                        : ""}
                     </p>
                   ) : null}
                 </div>
@@ -486,6 +538,16 @@ function ActivityBlocks({ day }: { day: string }) {
                       notes: block.suggestion?.notes ?? "",
                       projectPath: block.suggestion?.projectPath ?? "",
                     }}
+                    ruleKeys={[
+                      ...block.hosts.map((key) => ({
+                        kind: "host" as const,
+                        key,
+                      })),
+                      ...block.apps.map((key) => ({
+                        kind: "app" as const,
+                        key,
+                      })),
+                    ]}
                     onSaved={() => setOpen(null)}
                     onCancel={() => setOpen(null)}
                   />

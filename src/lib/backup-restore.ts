@@ -447,3 +447,35 @@ export function lifeAreasFromBackup(
   }
   return result;
 }
+
+export interface RestoredCaptureRule {
+  kind: "app" | "host";
+  key: string;
+  /** Regeln hängen am Projekt; im Backup über den Pfad, weil Projekt-IDs beim Restore neu entstehen */
+  projectPath: string;
+}
+
+/**
+ * Regeln „App oder Host → Projekt“ aus `userData` eines Backups. Ältere
+ * Backups kennen `captureRules` nicht → null. Ungültige Zeilen fallen weg.
+ */
+export function captureRulesFromBackup(
+  userData: unknown,
+): RestoredCaptureRule[] | null {
+  if (!userData || typeof userData !== "object") return null;
+  const raw = (userData as Record<string, unknown>).captureRules;
+  if (!Array.isArray(raw)) return null;
+
+  const result: RestoredCaptureRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const key = typeof row.key === "string" ? row.key.trim() : "";
+    const projectPath = normalizedPath(row.projectPath);
+    if ((row.kind !== "app" && row.kind !== "host") || !key || !projectPath) {
+      continue;
+    }
+    result.push({ kind: row.kind, key: key.slice(0, 300), projectPath });
+  }
+  return result;
+}

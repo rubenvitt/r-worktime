@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import {
   absencesFromBackup,
+  captureRulesFromBackup,
   keepMissingSyncFields,
   lifeAreasFromBackup,
   personalEntriesFromBackup,
@@ -76,6 +77,8 @@ interface BackupData {
     projects?: unknown[];
     /** Lebensbereiche; fehlt in älteren Backups */
     lifeAreas?: unknown[];
+    /** Regeln für Vorschläge; fehlt in älteren Backups */
+    captureRules?: unknown[];
     /** Private Zeit; fehlt in älteren Backups */
     personalEntries?: unknown[];
   };
@@ -153,6 +156,7 @@ export async function POST(request: NextRequest) {
       projectsRestored: 0,
       projectsSkipped: 0,
       lifeAreasRestored: 0,
+      captureRulesRestored: 0,
       personalEntriesCreated: 0,
       personalEntriesUpdated: 0,
       personalEntriesSkipped: 0,
@@ -165,6 +169,7 @@ export async function POST(request: NextRequest) {
     // null = Backup ohne Projekte bzw. private Zeit (älteres Format) → nichts anfassen
     const projects = projectsFromBackup(backupData.userData);
     const lifeAreas = lifeAreasFromBackup(backupData.userData);
+    const captureRules = captureRulesFromBackup(backupData.userData);
     const personalEntries = personalEntriesFromBackup(backupData.userData);
 
     // Start transaction
@@ -188,6 +193,17 @@ export async function POST(request: NextRequest) {
           })
         ).map((project) => [project.path, project.areaId]),
       );
+      // Projekte löschen nimmt ihre Regeln mit; ohne Regeln im Backup die bisherigen wiederherstellen
+      const previousRules = (
+        await tx.captureRule.findMany({
+          where: { userId: session.user.id },
+          include: { project: { select: { path: true } } },
+        })
+      ).map((rule) => ({
+        kind: rule.kind,
+        key: rule.key,
+        projectPath: rule.project.path,
+      }));
 
       // Clear existing data if requested
       if (replaceExisting) {
@@ -324,6 +340,37 @@ export async function POST(request: NextRequest) {
         } catch (error) {
           results.projectsSkipped = projects.length - results.projectsRestored;
           results.errors.push(`Failed to restore projects: ${error}`);
+        }
+      }
+      // Regeln nach den Projekten: Abgleich über den Pfad, Schlüssel bleibt eindeutig
+      for (const rule of captureRules ?? previousRules) {
+        try {
+          await ensureProjects(tx, session.user.id, [rule.projectPath]);
+          const project = await tx.project.findUniqueOrThrow({
+            where: {
+              userId_path: { userId: session.user.id, path: rule.projectPath },
+            },
+            select: { id: true },
+          });
+          await tx.captureRule.upsert({
+            where: {
+              userId_kind_key: {
+                userId: session.user.id,
+                kind: rule.kind,
+                key: rule.key,
+              },
+            },
+            create: {
+              userId: session.user.id,
+              kind: rule.kind,
+              key: rule.key,
+              projectId: project.id,
+            },
+            update: { projectId: project.id },
+          });
+          if (captureRules) results.captureRulesRestored++;
+        } catch (error) {
+          results.errors.push(`Failed to restore capture rule: ${error}`);
         }
       }
       // Ersetzen hat die Projekte samt Arbeit-Flags gelöscht – auch bei leerer Liste

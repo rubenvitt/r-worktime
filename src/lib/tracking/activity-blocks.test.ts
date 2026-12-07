@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityBlocks,
+  matchRule,
   suggestFromHistory,
   unrecordedByDay,
 } from "./activity-blocks";
@@ -37,6 +38,7 @@ describe("activityBlocks", () => {
         minutes: 30,
         apps: ["Editor", "Browser"],
         labels: ["main.ts", "docs.example.org"],
+        hosts: ["docs.example.org"],
       },
       expect.objectContaining({ minutes: 10, apps: ["Mail"] }),
     ]);
@@ -121,5 +123,46 @@ describe("unrecordedByDay", () => {
       days,
     );
     expect(result["2026-01-05"]).toBe(0);
+  });
+});
+
+describe("matchRule", () => {
+  const block = { start: at("09:00"), end: at("10:00") };
+  const rule = (kind: "app" | "host", key: string) => ({
+    kind,
+    key,
+    projectPath: `P ${key}`,
+  });
+
+  it("nimmt den Host vor der App, wenn beide über der Hälfte liegen", () => {
+    const spans = [
+      span("09:00", "09:50", "Safari", null, "https://docs.example.test/a"),
+      span("09:50", "10:00", "Mail"),
+    ];
+    const result = matchRule(spans, block, [
+      rule("app", "Safari"),
+      rule("host", "docs.example.test"),
+    ]);
+    expect(result?.key).toBe("docs.example.test");
+  });
+
+  it("greift erst ab mehr als der Hälfte der Aktivität", () => {
+    const spans = [
+      span("09:00", "09:30", "Safari", null, "https://docs.example.test/a"),
+      span("09:30", "10:00", "Xcode"),
+    ];
+    expect(
+      matchRule(spans, block, [rule("host", "docs.example.test")]),
+    ).toBeNull();
+    expect(matchRule(spans, block, [])).toBeNull();
+  });
+
+  it("zählt nur den Teil im Block", () => {
+    const spans = [
+      span("08:00", "09:10", "Music"),
+      span("09:10", "10:00", "Xcode"),
+    ];
+    expect(matchRule(spans, block, [rule("app", "Music")])).toBeNull();
+    expect(matchRule(spans, block, [rule("app", "Xcode")])?.key).toBe("Xcode");
   });
 });

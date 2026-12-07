@@ -181,6 +181,11 @@ als Nachtrag, für Arbeit und Privates.
 - **Unerfasst:** Die Woche zählt je Tag die Aktivität ohne Eintrag (vom Agenten am Mac und
   iPhone, Arbeit wie Privates) und verlinkt auf `/track?date=`, wo die Blöcke mit Vorschlag
   samt Lebensbereich stehen.
+- **Regeln für Vorschläge:** Beim Nachtragen eines Blocks lässt sich App oder Website merken.
+  Macht sie mehr als die Hälfte eines späteren Blocks aus, schlägt er das Projekt vor (Website vor
+  App). Regeln hängen an der Projekt-ID, überstehen also Umbenennen und Verschieben; Liste und
+  Löschen unter Einstellungen → Erfassung, API `GET/POST /api/tracking/rules`,
+  `DELETE /api/tracking/rules/{id}`. Sie sind Teil des Backups.
 - **Timer:** höchstens einer läuft; ein neuer Start stoppt den alten. Unter einer Minute wird
   beim Stoppen nichts gespeichert.
 - Eingetragen, geändert und gelöscht werden nur selbst angelegte Einträge. Was aus Timing, dem

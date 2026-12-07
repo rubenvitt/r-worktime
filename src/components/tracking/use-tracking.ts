@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
 import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
+import type { CaptureRuleInfo } from "@/services/capture-rule.service";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
 import type { AreaStats, LifeWeekView } from "@/services/life.service";
 import type { LifeAreaInfo } from "@/services/life-area.service";
@@ -246,5 +247,25 @@ export function useDisconnectOAuth() {
 export function useDeleteApiToken() {
   return useTrackingMutation((id: string) =>
     request(`/api/tracking/tokens/${id}`, json("DELETE")),
+  );
+}
+
+export function useCaptureRules() {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "rules"],
+    queryFn: () => request<CaptureRuleInfo[]>("/api/tracking/rules"),
+  });
+}
+
+export function useSaveCaptureRule() {
+  return useTrackingMutation(
+    (input: Pick<CaptureRuleInfo, "kind" | "key" | "projectPath">) =>
+      request<CaptureRuleInfo>("/api/tracking/rules", json("POST", input)),
+  );
+}
+
+export function useDeleteCaptureRule() {
+  return useTrackingMutation((id: string) =>
+    request(`/api/tracking/rules/${id}`, json("DELETE")),
   );
 }

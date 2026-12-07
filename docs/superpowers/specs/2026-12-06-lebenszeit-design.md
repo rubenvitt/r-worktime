@@ -145,7 +145,7 @@ sind Name und Reihenfolge dort nur lesbar.
 3. **Erfassung:**
    - Lücken für private Zeit: „Unerfasst“ je Tag in der Woche, Link nach Erfassen
    - Vorschlag mit Bereichen: Bereich am Vorschlag und in der KI-Projektliste
-   - Regeln aus Bestätigungen (eigener PR; Regeln zeigen auf die Projekt-ID, damit ein Umbau des Projektbaums sie nicht bricht)
+   - Regeln aus Bestätigungen: „Merken“ beim Nachtragen, App oder Host → Projekt-ID (ein Umbau des Projektbaums bricht sie nicht), greifen ab mehr als der Hälfte eines Blocks
 4. **Ziele:**
    - Zunder-Ziele mit Ist-Zeit in der Woche
    - Ziele, die einen Bereich nennen
