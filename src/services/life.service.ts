@@ -11,8 +11,9 @@ import {
   type WeekTotal,
   weeklyTotals,
 } from "@/lib/tracking/life-stats";
+import { areaOfPath } from "@/lib/tracking/project-tree";
 import { type LifeAreaInfo, listAreas } from "@/services/life-area.service";
-import { rootAreas, rootPath } from "@/services/project.service";
+import { projectAreas } from "@/services/project.service";
 import { listEntries } from "@/services/tracking.service";
 
 /** Wochen im Verlauf der Bereichsseite */
@@ -25,9 +26,8 @@ function mondayOf(key: string): string {
 }
 
 async function areaResolver(userId: string) {
-  const areas = await rootAreas(prisma, userId);
-  return (path: string | null) =>
-    path ? (areas.get(rootPath(path)) ?? null) : null;
+  const areas = await projectAreas(prisma, userId);
+  return (path: string | null) => areaOfPath(path, areas);
 }
 
 export interface LifeWeekView extends LifeWeek {

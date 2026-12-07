@@ -16,8 +16,27 @@ export interface PickerProject {
   color: string | null;
   archived: boolean;
   lastUsedAt: string | null;
-  /** Lebensbereich der Wurzel; Unterprojekte erben ihn */
+  /** Wirksamer Lebensbereich: eigener oder der des nächsten Vorfahren */
   areaId: string | null;
+  /** Am Projekt selbst gesetzter Bereich; null = erbt */
+  ownAreaId: string | null;
+}
+
+/**
+ * Bereich eines Pfads: der des tiefsten Projekts auf dem Pfad, das einen hat.
+ * `areas` bildet Projektpfad → Bereichs-ID ab; geht auch für Pfade ohne Projekt.
+ */
+export function areaOfPath(
+  path: string | null,
+  areas: ReadonlyMap<string, string>,
+): string | null {
+  if (!path) return null;
+  const segments = path.split(PROJECT_PATH_SEPARATOR);
+  for (let n = segments.length; n > 0; n--) {
+    const area = areas.get(segments.slice(0, n).join(PROJECT_PATH_SEPARATOR));
+    if (area) return area;
+  }
+  return null;
 }
 
 export interface TreeRow {
@@ -68,24 +87,23 @@ export interface AreaSection {
 /**
  * Baum nach Lebensbereich: je Bereich (Reihenfolge wie in Zunder) die
  * Projekte darunter, zuletzt „ohne Bereich“. Leere Abschnitte fallen weg.
+ * Je Abschnitt ein eigener Baum: Ein Unterprojekt mit eigenem Bereich steht
+ * dort oben, sein Elternprojekt bleibt im Abschnitt des Elternbereichs.
  */
 export function areaSections(
   projects: PickerProject[],
   areas: PickerArea[],
 ): AreaSection[] {
   const known = new Map(areas.map((area) => [area.id, area]));
-  const rows = treeRows(projects);
   const sections = [...areas]
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "de"))
     .map((area) => ({
       area: area as PickerArea | null,
-      rows: rows.filter((row) => row.project.areaId === area.id),
+      rows: treeRows(projects.filter((p) => p.areaId === area.id)),
     }));
   sections.push({
     area: null,
-    rows: rows.filter(
-      (row) => !row.project.areaId || !known.has(row.project.areaId),
-    ),
+    rows: treeRows(projects.filter((p) => !p.areaId || !known.has(p.areaId))),
   });
   return sections.filter((section) => section.rows.length > 0);
 }
