@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateEntryDependentQueries } from "@/components/app/query-invalidation";
 import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
+import type { GoalWeek } from "@/lib/tracking/life-stats";
 import type { CaptureRuleInfo } from "@/services/capture-rule.service";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
 import type { AreaStats, LifeWeekView } from "@/services/life.service";
@@ -71,6 +72,15 @@ export function useAreas({ includeArchived = false } = {}) {
       request<LifeAreaInfo[]>(
         `/api/tracking/areas${includeArchived ? "?archived=1" : ""}`,
       ),
+  });
+}
+
+/** Zunder-Ziele der Woche, in der `day` liegt, mit Zügen und Ist-Zeit */
+export function useLifeGoals(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "life", "goals", day],
+    staleTime: 0,
+    queryFn: () => request<GoalWeek[]>(`/api/tracking/life/goals?date=${day}`),
   });
 }
 

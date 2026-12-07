@@ -16,7 +16,7 @@ import {
   pct,
   trackHref,
 } from "@/components/life/life-links";
-import { useLifeWeek } from "@/components/tracking/use-tracking";
+import { useLifeGoals, useLifeWeek } from "@/components/tracking/use-tracking";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   berlinTodayKey,
@@ -26,7 +26,8 @@ import {
   shiftIsoWeek,
 } from "@/lib/dates";
 import { formatDateShort, formatDuration } from "@/lib/format";
-import { NO_AREA } from "@/lib/tracking/life-stats";
+import { type GoalWeek, NO_AREA } from "@/lib/tracking/life-stats";
+import type { LifeAreaInfo } from "@/services/life-area.service";
 
 export function LifeWeekView({ year, week }: { year: number; week: number }) {
   const router = useRouter();
@@ -131,6 +132,7 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
               <DaysPanel data={data} today={today} />
             </div>
           )}
+          <GoalsPanel monday={monday} areas={data.areaList} />
         </div>
       )}
     </>
@@ -253,5 +255,103 @@ function DaysPanel({ data, today }: { data: WeekData; today: string }) {
         </ul>
       </PanelBody>
     </Panel>
+  );
+}
+
+function GoalsPanel({
+  monday,
+  areas,
+}: {
+  monday: string;
+  areas: LifeAreaInfo[];
+}) {
+  const { data: goals, error } = useLifeGoals(monday);
+  if (error) {
+    return (
+      <Panel>
+        <PanelHeader title="Ziele" />
+        <PanelBody>
+          <p className="text-sm text-muted-foreground">
+            Ziele konnten nicht geladen werden.
+          </p>
+        </PanelBody>
+      </Panel>
+    );
+  }
+  if (!goals?.length) return null;
+
+  const groups = new Map<string, GoalWeek[]>();
+  for (const goal of goals) {
+    groups.set(goal.areaKey, [...(groups.get(goal.areaKey) ?? []), goal]);
+  }
+  // Bereiche in ihrer Reihenfolge, ohne Bereich zuletzt
+  const order = (key: string) =>
+    key === NO_AREA
+      ? Number.MAX_SAFE_INTEGER
+      : (areas.find((a) => a.id === key)?.sort ?? Number.MAX_SAFE_INTEGER - 1);
+  const sorted = [...groups.entries()].sort(
+    (a, b) => order(a[0]) - order(b[0]),
+  );
+
+  return (
+    <Panel>
+      <PanelHeader title="Ziele" meta="Züge aus Zunder, Zeit aus worktime" />
+      <PanelBody flush>
+        {sorted.map(([key, items]) => (
+          <section key={key} aria-label={areaLabel(key, areas)}>
+            <h3 className="border-b bg-muted/40 px-4 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {areaLabel(key, areas)}
+            </h3>
+            <ul className="divide-y">
+              {items.map((goal) => (
+                <GoalRow key={goal.id} goal={goal} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function GoalRow({ goal }: { goal: GoalWeek }) {
+  const reached = goal.leadPerWeek !== null && goal.done >= goal.leadPerWeek;
+  return (
+    <li className="px-4 py-2.5">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="truncate">
+          {goal.emoji ? <span aria-hidden="true">{goal.emoji} </span> : null}
+          {goal.name}
+        </span>
+        <span className="shrink-0 text-right">
+          <span
+            className={reached ? "font-medium text-positive" : "font-medium"}
+          >
+            {goal.done}
+            {goal.leadPerWeek !== null ? ` / ${goal.leadPerWeek}` : ""}
+          </span>
+          <span className="ml-1 text-xs text-muted-foreground">Züge</span>
+          <span className="ml-3 text-xs text-muted-foreground">
+            {goal.hasProjects ? (
+              <Duration minutes={goal.minutes} />
+            ) : (
+              <span title="Das Ziel nennt keine worktime-Projekte">–</span>
+            )}
+          </span>
+        </span>
+      </div>
+      {goal.lead ? (
+        // Lead kann ein ganzer Satz sein: eigene Zeile, darf umbrechen
+        <p className="mt-0.5 text-xs text-muted-foreground">{goal.lead}</p>
+      ) : null}
+      {goal.leadPerWeek !== null ? (
+        <div aria-hidden="true" className="mt-1.5 h-1.5 rounded-full bg-muted">
+          <div
+            className={`h-full rounded-full ${reached ? "bg-positive" : "bg-primary"}`}
+            style={{ width: pct(goal.done, goal.leadPerWeek) }}
+          />
+        </div>
+      ) : null}
+    </li>
   );
 }

@@ -147,8 +147,8 @@ sind Name und Reihenfolge dort nur lesbar.
    - Vorschlag mit Bereichen: Bereich am Vorschlag und in der KI-Projektliste
    - Regeln aus Bestätigungen: „Merken“ beim Nachtragen, App oder Host → Projekt-ID (ein Umbau des Projektbaums bricht sie nicht), greifen ab mehr als der Hälfte eines Blocks
 4. **Ziele:**
-   - Zunder-Ziele mit Ist-Zeit in der Woche
-   - Ziele, die einen Bereich nennen
+   - Zunder-Ziele mit Ist-Zeit in der Woche: Zunder schiebt Ziele samt Zügen je Woche (`PUT /api/tracking/goals`), worktime rechnet die Ist-Zeit aus den Projektpfaden
+   - Ziele, die einen Bereich nennen: vorerst abgeleitet aus den Projektpfaden (entschieden 07.12.2026); ein eigenes Bereichsfeld am Zunder-Ziel nur bei Bedarf
 
 Jede Phase ist ein eigener PR. Der Arbeitsteil wird in keiner Phase angefasst.
 

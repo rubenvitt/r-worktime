@@ -35,6 +35,7 @@ model User {
   projects      Project[]
   lifeAreas     LifeArea[]
   captureRules  CaptureRule[]
+  lifeGoals     LifeGoal[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
@@ -148,6 +149,31 @@ model Project {
   @@unique([userId, path])
   @@index([userId, parentId])
   @@map("projects")
+}
+
+/// Ziel aus Zunder (gespiegelt, Zunder schickt die ganze Liste). Fortschritt in Zügen je
+/// ISO-Woche kommt mit; die Ist-Zeit rechnet worktime aus den Projektpfaden selbst.
+model LifeGoal {
+  id           String    @id @default(cuid())
+  userId       String
+  zunderGoalId String
+  name         String
+  emoji        String?
+  lead         String?   // was ein Zug ist, z. B. „Trainingseinheit“
+  leadPerWeek  Int?
+  state        String    // "active" oder "closed"
+  startsOn     String?   // JJJJ-MM-TT
+  endsOn       String?   // JJJJ-MM-TT
+  rank         String?
+  projects     String[]  @default([]) // r-worktime-Projektpfade des Ziels
+  doneByWeek   Json      @default("{}") // { "2026-W49": 3 }
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, zunderGoalId])
+  @@map("life_goals")
 }
 
 /// Zuordnung aus einer Bestätigung in „Erfassen“: Aktivität mit dieser App oder diesem Host
