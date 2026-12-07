@@ -6,8 +6,13 @@ import type { ActivityBlock } from "@/lib/tracking/activity-blocks";
 import type { GoalWeek } from "@/lib/tracking/life-stats";
 import type { CaptureRuleInfo } from "@/services/capture-rule.service";
 import type { EntrySuggestion } from "@/services/entry-suggestion.service";
-import type { AreaStats, LifeWeekView } from "@/services/life.service";
+import type {
+  AreaStats,
+  LifeInsights,
+  LifeWeekView,
+} from "@/services/life.service";
 import type { LifeAreaInfo } from "@/services/life-area.service";
+import type { LifeReviewView } from "@/services/life-review.service";
 import type {
   ProjectPatch,
   UpdateProjectResult,
@@ -91,6 +96,26 @@ export function useLifeWeek(day: string) {
     // Einträge ändern sich auf vielen Seiten: beim Öffnen immer frisch laden
     staleTime: 0,
     queryFn: () => request<LifeWeekView>(`/api/tracking/life?date=${day}`),
+  });
+}
+
+/** Jahresverlauf, vernachlässigte Bereiche und Muster bis zur Woche von `day` */
+export function useLifeInsights(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "life", "insights", day],
+    staleTime: 0,
+    queryFn: () =>
+      request<LifeInsights>(`/api/tracking/life/insights?date=${day}`),
+  });
+}
+
+/** KI-Rückblick der Woche; der Server speichert ihn und schreibt nur bei Bedarf neu */
+export function useLifeReview(day: string) {
+  return useQuery({
+    queryKey: [...TRACKING_KEY, "life", "review", day],
+    retry: false,
+    queryFn: () =>
+      request<LifeReviewView | null>(`/api/tracking/life/review?date=${day}`),
   });
 }
 

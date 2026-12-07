@@ -1,16 +1,28 @@
 // Lebenszeit: Woche und Bereich über Arbeit und Privates hinweg.
 
-import { isDateKey, isoWeekMonday, isoWeekOf, shiftDateKey } from "@/lib/dates";
+import {
+  berlinTodayKey,
+  isDateKey,
+  isoWeekMonday,
+  isoWeekOf,
+  shiftDateKey,
+} from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { TrackingError } from "@/lib/tracking/errors";
 import {
   countsAsLifeTime,
   type GoalWeek,
   goalsOfWeek,
+  type LifePatterns,
   type LifeWeek,
+  lifePatterns,
   lifeWeek,
+  type NeglectedArea,
   NO_AREA,
+  neglectedAreas,
+  type WeekByArea,
   type WeekTotal,
+  weeklyByArea,
   weeklyTotals,
 } from "@/lib/tracking/life-stats";
 import { areaOfPath } from "@/lib/tracking/project-tree";
@@ -22,8 +34,12 @@ import { listEntries } from "@/services/tracking.service";
 
 /** Wochen im Verlauf der Bereichsseite */
 export const AREA_WEEKS = 12;
+/** Wochen im langen Verlauf der Lebenszeit-Woche (ein Jahr) */
+export const TREND_WEEKS = 52;
+/** Wochen, über die Muster (Tageszeiten, kurze Blöcke) gerechnet werden */
+export const PATTERN_WEEKS = 13;
 
-function mondayOf(key: string): string {
+export function mondayOf(key: string): string {
   if (!isDateKey(key)) throw new TrackingError("Ungültiges Datum", 400);
   const { year, week } = isoWeekOf(key);
   return isoWeekMonday(year, week);
@@ -125,4 +141,40 @@ export async function getLifeGoals(
   ]);
   const weekKey = `${year}-W${String(week).padStart(2, "0")}`;
   return goalsOfWeek(goals, entries, areaOf, monday, weekKey);
+}
+
+export interface LifeInsights {
+  /** TREND_WEEKS Wochen bis einschließlich der gewählten, älteste zuerst */
+  weeks: WeekByArea[];
+  neglected: NeglectedArea[];
+  patterns: LifePatterns;
+  /** Erster Tag des Muster-Zeitraums */
+  patternsFrom: string;
+}
+
+/** Verlauf, vernachlässigte Bereiche und Muster bis zur Woche von `day`. */
+export async function getLifeInsights(
+  userId: string,
+  day: string,
+): Promise<LifeInsights> {
+  const monday = mondayOf(day);
+  const sunday = shiftDateKey(monday, 6);
+  const today = berlinTodayKey();
+  const [entries, areaOf, areas] = await Promise.all([
+    listEntries(userId, shiftDateKey(monday, -(TREND_WEEKS - 1) * 7), sunday),
+    areaResolver(userId),
+    listAreas(userId),
+  ]);
+  const patternsFrom = shiftDateKey(monday, -(PATTERN_WEEKS - 1) * 7);
+  return {
+    weeks: weeklyByArea(entries, areaOf, monday, TREND_WEEKS, today),
+    neglected: neglectedAreas(
+      entries,
+      areaOf,
+      areas.map((a) => a.id),
+      today < sunday ? today : sunday,
+    ),
+    patterns: lifePatterns(entries, patternsFrom, monday),
+    patternsFrom,
+  };
 }

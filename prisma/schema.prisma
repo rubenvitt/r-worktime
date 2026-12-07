@@ -36,6 +36,7 @@ model User {
   lifeAreas     LifeArea[]
   captureRules  CaptureRule[]
   lifeGoals     LifeGoal[]
+  lifeReviews   LifeReview[]
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
@@ -175,6 +176,22 @@ model LifeGoal {
 
   @@unique([userId, zunderGoalId])
   @@map("life_goals")
+}
+
+/// KI-Rückblick einer Woche. Nur ein Cache der berechneten Zahlen, deshalb nicht im Backup.
+model LifeReview {
+  id        String   @id @default(cuid())
+  userId    String
+  weekKey   String   // ISO-Woche, z. B. "2026-W49"
+  inputHash String   // Hash der Eingabe; ändert er sich, wird neu geschrieben
+  text      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekKey])
+  @@map("life_reviews")
 }
 
 /// Zuordnung aus einer Bestätigung in „Erfassen“: Aktivität mit dieser App oder diesem Host

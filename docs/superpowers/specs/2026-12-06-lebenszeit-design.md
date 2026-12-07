@@ -157,3 +157,14 @@ Jede Phase ist ein eigener PR. Der Arbeitsteil wird in keiner Phase angefasst.
 - **Arbeit:** Welche Bereiche als Arbeit zählen, legt man über das `work`-Flag ihrer Projekte fest. Das geschieht einmal in den Einstellungen, nicht automatisch.
 - **Abgleich:** Zunder schiebt (siehe oben).
 - **Ziele:** worktime zeigt den Fortschritt in Zügen aus Zunder und die Ist-Stunden daneben.
+
+## Auswertungen (07.12.2026)
+
+Die Woche beantwortet neben „wohin ging die Zeit“ vier weitere Fragen, dazu ein Rückblick als Text:
+
+- **Was kam zu kurz?** Bereiche, die vorher mindestens 30 Minuten je Woche hatten und seit mindestens 14 Tagen keine mehr, mit ihrem üblichen Umfang. Urlaub lässt dort auch die Arbeit erscheinen; das ist bewusst so.
+- **Arbeit und Leben:** Anteil der Arbeit, Arbeit abends (Mo–Fr vor 6 und ab 18 Uhr) und am Wochenende, je mit dem Schnitt der Wochen davor.
+- **Längerer Verlauf:** Quartal oder Jahr, gestapelt nach Bereich. Wochen deutlich über (×1,4) oder unter (×0,6) dem Median abgeschlossener Wochen sind markiert, die laufende Woche nie.
+- **Muster:** Wochentag × Stunde über 13 Wochen und Blöcke unter 30 Minuten. Einträge werden an vollen Stunden in Berliner Zeit geteilt; Massen-Auffüllung hat erfundene Uhrzeiten und fehlt in Tageszeit-Auswertungen.
+- **Rückblick:** Die KI schreibt aus den berechneten Zahlen (nicht aus Rohdaten) 2–4 Sätze. Er lädt nach der Woche im Hintergrund und liegt je Woche in `life_reviews` (Cache, nicht im Backup). Neu geschrieben wird, wenn sich die Eingabe ändert, in der laufenden Woche höchstens alle drei Stunden.
+- **Später:** Phönix-Fortschritt (Feuer-Schritte, Flammen) braucht einen Push aus Zunder wie bei den Zielen.

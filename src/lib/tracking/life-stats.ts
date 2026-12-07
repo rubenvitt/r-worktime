@@ -1,7 +1,7 @@
 // Lebenszeit nach Bereich: reine Auswertung ohne Datenbank, damit testbar.
 
 import { isAdjustmentEntry } from "@/lib/adjustment-marker";
-import { shiftDateKey } from "@/lib/dates";
+import { BERLIN_TIME_ZONE, shiftDateKey, weekdayOfKey } from "@/lib/dates";
 import { EntryType } from "@/types/database";
 
 /** Schlüssel für Einträge ohne Projekt oder ohne Bereich */
@@ -19,6 +19,9 @@ export interface LifeEntry {
   source: string;
   /** Altdaten erkennen den Saldo nur am Text-Marker */
   title?: string | null;
+  /** ISO-Zeitpunkte; ohne sie fehlt der Eintrag nur in Tageszeit-Auswertungen */
+  start?: string;
+  end?: string;
 }
 
 /**
@@ -126,18 +129,258 @@ export function weeklyTotals(
   monday: string,
   count: number,
 ): WeekTotal[] {
-  const weeks = Array.from({ length: count }, (_, i) => ({
+  return weeklyByArea(entries, () => null, monday, count).map(
+    ({ from, minutes }) => ({ from, minutes }),
+  );
+}
+
+export interface WeekByArea extends WeekTotal {
+  workMinutes: number;
+  personalMinutes: number;
+  byArea: Record<string, number>;
+  /** Arbeit Mo–Fr vor 6 oder ab 18 Uhr */
+  workEvening: number;
+  /** Arbeit am Samstag und Sonntag */
+  workWeekend: number;
+  /** Deutlich über oder unter dem Median der Wochen mit Zeit; laufende Woche nie */
+  outlier: "high" | "low" | null;
+}
+
+/** Ab diesem Faktor über bzw. unter dem Median gilt eine Woche als Ausreißer */
+const OUTLIER_HIGH = 1.4;
+const OUTLIER_LOW = 0.6;
+
+/**
+ * Wochen bis einschließlich `monday` nach Bereich, mit Arbeit am Abend und am
+ * Wochenende. Wochen ab `today` (laufend oder künftig) markiert sie nie als Ausreißer.
+ */
+export function weeklyByArea(
+  entries: LifeEntry[],
+  areaOf: (projectPath: string | null) => string | null,
+  monday: string,
+  count: number,
+  today?: string,
+): WeekByArea[] {
+  const weeks: WeekByArea[] = Array.from({ length: count }, (_, i) => ({
     from: shiftDateKey(monday, (i - count + 1) * 7),
     minutes: 0,
+    workMinutes: 0,
+    personalMinutes: 0,
+    byArea: {},
+    workEvening: 0,
+    workWeekend: 0,
+    outlier: null,
   }));
+  const weekOf = (date: string) =>
+    weeks.find((w) => date >= w.from && date <= shiftDateKey(w.from, 6));
+
   for (const entry of entries) {
     if (!countsAsLifeTime(entry)) continue;
-    const week = weeks.find(
-      (w) => entry.date >= w.from && entry.date <= shiftDateKey(w.from, 6),
-    );
-    if (week) week.minutes += entry.minutes;
+    const week = weekOf(entry.date);
+    if (!week) continue;
+    const key = areaOf(entry.projectPath) ?? NO_AREA;
+    week.minutes += entry.minutes;
+    week.byArea[key] = (week.byArea[key] ?? 0) + entry.minutes;
+    if (entry.kind === "personal") {
+      week.personalMinutes += entry.minutes;
+      continue;
+    }
+    week.workMinutes += entry.minutes;
+    for (const slice of hourSlices(entry)) {
+      const sliceWeek = weekOf(slice.date);
+      if (!sliceWeek) continue;
+      if (slice.weekday >= 5) sliceWeek.workWeekend += slice.minutes;
+      else if (slice.hour < 6 || slice.hour >= 18)
+        sliceWeek.workEvening += slice.minutes;
+    }
+  }
+  for (const week of weeks) {
+    week.workEvening = Math.round(week.workEvening);
+    week.workWeekend = Math.round(week.workWeekend);
+  }
+
+  // Wochen vor der ersten erfassten Zeit sind kein Ausreißer, sondern vor dem Anfang
+  const first = weeks.findIndex((w) => w.minutes > 0);
+  const finished = (first < 0 ? [] : weeks.slice(first)).filter(
+    (w) => !today || shiftDateKey(w.from, 6) < today,
+  );
+  const withTime = finished
+    .map((w) => w.minutes)
+    .filter((m) => m > 0)
+    .sort((a, b) => a - b);
+  // Unter vier Wochen mit Zeit ist der Median zu wackelig
+  if (withTime.length >= 4) {
+    const median = withTime[Math.floor(withTime.length / 2)];
+    for (const week of finished) {
+      if (week.minutes > median * OUTLIER_HIGH) week.outlier = "high";
+      else if (week.minutes < median * OUTLIER_LOW) week.outlier = "low";
+    }
   }
   return weeks;
+}
+
+export interface HourSlice {
+  /** Berliner Kalendertag */
+  date: string;
+  /** 0 = Montag … 6 = Sonntag */
+  weekday: number;
+  /** Berliner Stunde 0–23 */
+  hour: number;
+  minutes: number;
+}
+
+const HOUR_MS = 3_600_000;
+
+const berlinHour = new Intl.DateTimeFormat("en-GB", {
+  timeZone: BERLIN_TIME_ZONE,
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+});
+
+/**
+ * Teilt einen Eintrag an vollen Stunden in Berliner Ortszeit. Volle UTC-Stunden
+ * sind auch in Berlin volle Stunden, so stimmt das auch über die Zeitumstellung.
+ * Massen-Auffüllung trägt erfundene Uhrzeiten und fällt hier weg.
+ */
+export function hourSlices(entry: LifeEntry): HourSlice[] {
+  if (!entry.start || !entry.end || entry.source === "BULK_FILL") return [];
+  const end = Date.parse(entry.end);
+  const slices: HourSlice[] = [];
+  for (let at = Date.parse(entry.start); at < end; ) {
+    const next = Math.min(end, (Math.floor(at / HOUR_MS) + 1) * HOUR_MS);
+    const parts = Object.fromEntries(
+      berlinHour.formatToParts(at).map((p) => [p.type, p.value]),
+    );
+    const date = `${parts.year}-${parts.month}-${parts.day}`;
+    slices.push({
+      date,
+      weekday: (weekdayOfKey(date) + 6) % 7,
+      hour: Number(parts.hour),
+      minutes: (next - at) / 60_000,
+    });
+    at = next;
+  }
+  return slices;
+}
+
+export interface NeglectedArea {
+  key: string;
+  /** Letzter Tag mit Zeit im Bereich */
+  lastDate: string;
+  /** Tage seit lastDate bis zum Stichtag */
+  daysSince: number;
+  /** Schnitt je Woche in den 4 Wochen bis lastDate */
+  usualWeekly: number;
+}
+
+/** Ab so vielen Tagen ohne Zeit gilt ein Bereich als vernachlässigt */
+export const NEGLECT_DAYS = 14;
+/** Nur Bereiche, die vorher mindestens so viele Minuten je Woche hatten */
+export const NEGLECT_MIN_WEEKLY = 30;
+
+/**
+ * Bereiche, die früher regelmäßig Zeit hatten (NEGLECT_MIN_WEEKLY) und seit mindestens
+ * NEGLECT_DAYS Tagen keine mehr.
+ * `asOf` ist der Stichtag (Sonntag der Woche, in der laufenden Woche heute);
+ * Bereiche ohne jede Zeit in `entries` gelten nicht als vernachlässigt.
+ */
+export function neglectedAreas(
+  entries: LifeEntry[],
+  areaOf: (projectPath: string | null) => string | null,
+  areaIds: string[],
+  asOf: string,
+): NeglectedArea[] {
+  const byArea = new Map<string, LifeEntry[]>();
+  for (const entry of entries) {
+    if (entry.date > asOf || !countsAsLifeTime(entry)) continue;
+    const key = areaOf(entry.projectPath);
+    if (!key || !areaIds.includes(key)) continue;
+    const list = byArea.get(key);
+    if (list) list.push(entry);
+    else byArea.set(key, [entry]);
+  }
+  const result: NeglectedArea[] = [];
+  for (const [key, list] of byArea) {
+    const lastDate = list.reduce((max, e) => (e.date > max ? e.date : max), "");
+    const daysSince = Math.round(
+      (Date.parse(asOf) - Date.parse(lastDate)) / 86_400_000,
+    );
+    if (daysSince < NEGLECT_DAYS) continue;
+    const usualFrom = shiftDateKey(lastDate, -27);
+    const usual = list
+      .filter((e) => e.date >= usualFrom)
+      .reduce((sum, e) => sum + e.minutes, 0);
+    const usualWeekly = Math.round(usual / 4);
+    // Ein einzelner kurzer Eintrag vor Monaten macht keinen Bereich, der fehlt
+    if (usualWeekly < NEGLECT_MIN_WEEKLY) continue;
+    result.push({ key, lastDate, daysSince, usualWeekly });
+  }
+  return result.sort((a, b) => b.usualWeekly - a.usualWeekly);
+}
+
+export interface Fragmentation {
+  blocks: number;
+  /** Blöcke unter SHORT_BLOCK Minuten */
+  shortBlocks: number;
+  /** Minuten in kurzen Blöcken */
+  shortMinutes: number;
+  /** Median der Blocklänge in Minuten */
+  medianMinutes: number;
+}
+
+export const SHORT_BLOCK = 30;
+
+export interface LifePatterns {
+  /** [Wochentag 0 = Mo][Stunde] → Minuten über alle Wochen des Zeitraums */
+  heatmap: number[][];
+  week: Fragmentation;
+  range: Fragmentation;
+}
+
+/**
+ * Wann Zeit anfällt und wie zerstückelt sie ist: für die Woche ab `monday`
+ * und für den Zeitraum `from` bis Sonntag dieser Woche. Ohne Massen-Auffüllung.
+ */
+export function lifePatterns(
+  entries: LifeEntry[],
+  from: string,
+  monday: string,
+): LifePatterns {
+  const sunday = shiftDateKey(monday, 6);
+  const heatmap = Array.from({ length: 7 }, () =>
+    Array.from({ length: 24 }, () => 0),
+  );
+  const range: number[] = [];
+  const week: number[] = [];
+  for (const entry of entries) {
+    if (entry.date < from || entry.date > sunday) continue;
+    if (!countsAsLifeTime(entry) || entry.source === "BULK_FILL") continue;
+    range.push(entry.minutes);
+    if (entry.date >= monday) week.push(entry.minutes);
+    for (const slice of hourSlices(entry)) {
+      if (slice.date >= from && slice.date <= sunday)
+        heatmap[slice.weekday][slice.hour] += slice.minutes;
+    }
+  }
+  return {
+    heatmap: heatmap.map((row) => row.map(Math.round)),
+    week: fragmentation(week),
+    range: fragmentation(range),
+  };
+}
+
+function fragmentation(lengths: number[]): Fragmentation {
+  const short = lengths.filter((m) => m < SHORT_BLOCK);
+  const sorted = [...lengths].sort((a, b) => a - b);
+  return {
+    blocks: lengths.length,
+    shortBlocks: short.length,
+    shortMinutes: short.reduce((sum, m) => sum + m, 0),
+    medianMinutes: sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0,
+  };
 }
 
 /** Ziel aus Zunder, wie worktime es speichert */
