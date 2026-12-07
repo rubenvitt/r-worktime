@@ -28,7 +28,7 @@ export interface ActivityBlock {
   apps: string[];
   /** Meistgesehene Fenstertitel oder Hosts, absteigend */
   labels: string[];
-  suggestion: HistoryEntry | null;
+  suggestion: (HistoryEntry & { area: string | null }) | null;
   /** Claude-Sessions laut Journal, die in den Block fallen */
   journal: JournalSnippet[];
 }
@@ -193,4 +193,32 @@ export function suggestFromHistory(
     }
   });
   return best;
+}
+
+/**
+ * Minuten Aktivität ohne Eintrag je Tag, wie „Aktivität ohne Eintrag“ in Erfassen sie zählt.
+ * Spans werden an den Tagesgrenzen geschnitten, damit nichts doppelt zählt.
+ */
+export function unrecordedByDay(
+  spans: Interval[],
+  covered: Interval[],
+  days: Array<{ key: string } & Interval>,
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const day of days) {
+    const clipped = spans
+      .filter((span) => span.start < day.end && span.end > day.start)
+      .map((span) => ({
+        start: span.start < day.start ? day.start : span.start,
+        end: span.end > day.end ? day.end : span.end,
+        appName: "",
+        title: null,
+        path: null,
+      }));
+    result[day.key] = activityBlocks(clipped, covered).reduce(
+      (sum, block) => sum + block.minutes,
+      0,
+    );
+  }
+  return result;
 }

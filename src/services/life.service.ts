@@ -12,6 +12,7 @@ import {
   weeklyTotals,
 } from "@/lib/tracking/life-stats";
 import { areaOfPath } from "@/lib/tracking/project-tree";
+import { unrecordedMinutes } from "@/services/activity.service";
 import { type LifeAreaInfo, listAreas } from "@/services/life-area.service";
 import { projectAreas } from "@/services/project.service";
 import { listEntries } from "@/services/tracking.service";
@@ -33,6 +34,8 @@ async function areaResolver(userId: string) {
 export interface LifeWeekView extends LifeWeek {
   /** Alle Bereiche, auch archivierte: alte Zeit soll ihren Namen behalten */
   areaList: LifeAreaInfo[];
+  /** Minuten Aktivität ohne Eintrag je Tag der Woche */
+  unrecorded: Record<string, number>;
 }
 
 /** Woche, in der `day` liegt, mit dem Schnitt der vier Wochen davor. */
@@ -41,12 +44,14 @@ export async function getLifeWeek(
   day: string,
 ): Promise<LifeWeekView> {
   const monday = mondayOf(day);
-  const [entries, areaOf, areaList] = await Promise.all([
-    listEntries(userId, shiftDateKey(monday, -28), shiftDateKey(monday, 6)),
+  const sunday = shiftDateKey(monday, 6);
+  const [entries, areaOf, areaList, unrecorded] = await Promise.all([
+    listEntries(userId, shiftDateKey(monday, -28), sunday),
     areaResolver(userId),
     listAreas(userId, { includeArchived: true }),
+    unrecordedMinutes(userId, monday, sunday),
   ]);
-  return { ...lifeWeek(entries, areaOf, monday), areaList };
+  return { ...lifeWeek(entries, areaOf, monday), areaList, unrecorded };
 }
 
 export interface AreaStats {

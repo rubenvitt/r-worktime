@@ -143,9 +143,9 @@ sind Name und Reihenfolge dort nur lesbar.
    - Bereichsseite
    - Abschnitte Leben und Arbeit
 3. **Erfassung:**
-   - Lücken für private Zeit
-   - Vorschlag mit Bereichen
-   - Regeln aus Bestätigungen
+   - Lücken für private Zeit: „Unerfasst“ je Tag in der Woche, Link nach Erfassen
+   - Vorschlag mit Bereichen: Bereich am Vorschlag und in der KI-Projektliste
+   - Regeln aus Bestätigungen (eigener PR; Regeln zeigen auf die Projekt-ID, damit ein Umbau des Projektbaums sie nicht bricht)
 4. **Ziele:**
    - Zunder-Ziele mit Ist-Zeit in der Woche
    - Ziele, die einen Bereich nennen

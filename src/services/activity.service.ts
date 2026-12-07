@@ -9,9 +9,11 @@ import {
   activityBlocks,
   type HistoryEntry,
   suggestFromHistory,
+  unrecordedByDay,
 } from "@/lib/tracking/activity-blocks";
 import { activityHours } from "@/lib/tracking/activity-hours";
 import { journalBetween } from "@/services/journal.service";
+import { areaNameResolver } from "@/services/life-area.service";
 import { listEntries, TrackingError } from "@/services/tracking.service";
 
 const MAX_ACTIVITY_MS = 24 * 3_600_000;
@@ -197,29 +199,65 @@ export async function activityBlocksOfDay(
   day: string,
 ): Promise<ActivityBlock[]> {
   const { start, end } = dayRange(day, day);
-  const [spans, entries, history, journal] = await Promise.all([
+  const [spans, entries, history, journal, areaOf] = await Promise.all([
     activitySpans(userId, start, end),
     // Vortag dazu: Einträge über Mitternacht gehören zu ihrem Starttag
     listEntries(userId, shiftDateKey(day, -1), day),
     recentEntries(userId, day),
     journalBetween(userId, start, end),
+    areaNameResolver(userId),
   ]);
   const covered = entries.map((entry) => ({
     start: new Date(entry.start),
     end: new Date(entry.end),
   }));
-  return activityBlocks(spans, covered).map((block) => ({
-    ...block,
-    suggestion: suggestFromHistory(block, history),
-    journal: journal
-      .filter(
-        (item) =>
-          item.start < new Date(block.end) && item.end > new Date(block.start),
-      )
-      .map((item) => ({
-        ...item,
-        start: item.start.toISOString(),
-        end: item.end.toISOString(),
-      })),
-  }));
+  return activityBlocks(spans, covered).map((block) => {
+    const suggestion = suggestFromHistory(block, history);
+    return {
+      ...block,
+      suggestion: suggestion
+        ? { ...suggestion, area: areaOf(suggestion.projectPath) }
+        : null,
+      journal: journal
+        .filter(
+          (item) =>
+            item.start < new Date(block.end) &&
+            item.end > new Date(block.start),
+        )
+        .map((item) => ({
+          ...item,
+          start: item.start.toISOString(),
+          end: item.end.toISOString(),
+        })),
+    };
+  });
+}
+
+/** Minuten Aktivität ohne Eintrag je Tag von from bis to (beide inklusive). */
+export async function unrecordedMinutes(
+  userId: string,
+  from: string,
+  to: string,
+): Promise<Record<string, number>> {
+  const { start, end } = dayRange(from, to);
+  const [spans, entries] = await Promise.all([
+    prisma.activity.findMany({
+      where: { userId, startTime: { lt: end }, endTime: { gt: start } },
+      select: { startTime: true, endTime: true },
+    }),
+    // Vortag dazu: Einträge über Mitternacht gehören zu ihrem Starttag
+    listEntries(userId, shiftDateKey(from, -1), to),
+  ]);
+  const days = [];
+  for (let key = from; key <= to; key = shiftDateKey(key, 1)) {
+    days.push({ key, ...dayRange(key, key) });
+  }
+  return unrecordedByDay(
+    spans.map((row) => ({ start: row.startTime, end: row.endTime })),
+    entries.map((entry) => ({
+      start: new Date(entry.start),
+      end: new Date(entry.end),
+    })),
+    days,
+  );
 }

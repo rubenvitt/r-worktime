@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { activityBlocks, suggestFromHistory } from "./activity-blocks";
+import {
+  activityBlocks,
+  suggestFromHistory,
+  unrecordedByDay,
+} from "./activity-blocks";
 
 const at = (time: string) => new Date(`2026-01-05T${time}:00Z`);
 const span = (
@@ -81,5 +85,41 @@ describe("suggestFromHistory", () => {
     expect(
       suggestFromHistory({ apps: ["Terminal"], labels: ["zsh"] }, history),
     ).toBeNull();
+  });
+});
+
+describe("unrecordedByDay", () => {
+  const day = (key: string, from: string, to: string) => ({
+    key,
+    start: new Date(`${from}Z`),
+    end: new Date(`${to}Z`),
+  });
+  const days = [
+    day("2026-01-05", "2026-01-05T00:00:00", "2026-01-06T00:00:00"),
+    day("2026-01-06", "2026-01-06T00:00:00", "2026-01-07T00:00:00"),
+  ];
+
+  it("zieht Einträge ab und schneidet an Mitternacht", () => {
+    const result = unrecordedByDay(
+      [
+        { start: at("09:00"), end: at("11:00") },
+        {
+          start: new Date("2026-01-05T23:30:00Z"),
+          end: new Date("2026-01-06T00:45:00Z"),
+        },
+      ],
+      [{ start: at("09:00"), end: at("10:00") }],
+      days,
+    );
+    expect(result).toEqual({ "2026-01-05": 90, "2026-01-06": 45 });
+  });
+
+  it("zählt Reste unter fünf Minuten nicht", () => {
+    const result = unrecordedByDay(
+      [{ start: at("09:00"), end: at("09:04") }],
+      [],
+      days,
+    );
+    expect(result["2026-01-05"]).toBe(0);
   });
 });
