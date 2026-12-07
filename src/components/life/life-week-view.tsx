@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { PeriodNav } from "@/components/app/period-nav";
 import { Stat, StatStrip } from "@/components/app/stat-strip";
+import { LifeInsights, ReviewPanel } from "@/components/life/life-insights";
 import {
   areaHref,
   areaLabel,
@@ -114,6 +115,8 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
             />
           </StatStrip>
 
+          {data.minutes > 0 ? <ReviewPanel monday={monday} /> : null}
+
           {data.minutes === 0 && data.areas.length === 0 && unrecorded === 0 ? (
             <Panel>
               <EmptyState
@@ -133,6 +136,7 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
             </div>
           )}
           <GoalsPanel monday={monday} areas={data.areaList} />
+          <LifeInsights monday={monday} areas={data.areaList} />
         </div>
       )}
     </>
