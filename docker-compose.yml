@@ -18,6 +18,9 @@ services:
       - REGISTRATION_ENABLED=${REGISTRATION_ENABLED:-false}
       - TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS:-1}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-worktime}
+      - LOG_FORMAT=${LOG_FORMAT:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -18,6 +18,21 @@ const nextConfig: NextConfig = {
   // Enable standalone output for Docker
   output: "standalone",
 
+  // OpenTelemetry nicht bündeln: die Instrumentierungen hängen sich zur
+  // Laufzeit in Module (Prisma) bzw. Diagnosekanäle (undici) ein und
+  // erwarten je Paket genau eine Kopie.
+  serverExternalPackages: [
+    "@opentelemetry/api",
+    "@opentelemetry/context-async-hooks",
+    "@opentelemetry/core",
+    "@opentelemetry/exporter-trace-otlp-proto",
+    "@opentelemetry/instrumentation",
+    "@opentelemetry/instrumentation-undici",
+    "@opentelemetry/resources",
+    "@opentelemetry/sdk-trace",
+    "@prisma/instrumentation",
+  ],
+
   // TypeScript 7 (native) does not expose the classic compiler API —
   // use the TypeScript CLI for type checking during builds instead.
   experimental: {
