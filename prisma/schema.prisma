@@ -41,6 +41,8 @@ model User {
   runningTimer  RunningTimer?
   apiTokens     ApiToken[]
   activities    Activity[]
+  gitEvents     GitEvent[]
+  gitCollector  GitCollector?
   journalEntries JournalEntry[]
   oauthCodes    OAuthCode[]
   oauthTokens   OAuthToken[]
@@ -385,6 +387,42 @@ model Activity {
 }
 
 // Import Log - Historie der Timing-Importe
+// Git-Aktivität vom lokalen Agenten (nur Metadaten): Commits und Branch-Wechsel
+// aus dem HEAD-Reflog lokaler Repos. Rohsignal wie Activity, zählt nirgends als Zeit.
+model GitEvent {
+  id         String   // stabiler Hash des Agenten (sha256 aus Repo-Pfad, Art, Commit bzw. Reflog-Eintrag)
+  userId     String
+  type       String   // commit | checkout | push
+  occurredAt DateTime
+  repo       String   // Repo-Name, z. B. "t4f-landingpage"
+  repoPath   String   // relativ zum Git-Ordner des Agenten, nie absolut
+  remote     String?  // Host/Pfad ohne Schema und Zugangsdaten
+  branch     String?
+  ticket     String?
+  sha        String?  // nur Commits
+  subject    String?  // Betreff, höchstens 120 Zeichen
+  isMerge    Boolean  @default(false)
+  project    String?  // zugeordneter Projektpfad aus der Agenten-Konfiguration
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, occurredAt])
+  @@map("git_events")
+}
+
+// Wann sich der Git-Collector des Agenten zuletzt gemeldet hat (auch ohne Ereignisse),
+// damit "nichts gearbeitet" von "Mac aus" unterscheidbar ist.
+model GitCollector {
+  userId     String   @id
+  lastSeenAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("git_collectors")
+}
+
 model ImportLog {
   id           String      @id @default(cuid())
   userId       String

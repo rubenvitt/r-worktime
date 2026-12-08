@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 enum Paths {
     static let support = FileManager.default.homeDirectoryForCurrentUser
@@ -9,6 +8,8 @@ enum Paths {
     static let config = support.appendingPathComponent("config.json")
     static let queue = support.appendingPathComponent("queue.json")
     static let state = support.appendingPathComponent("state.json")
+    static let gitQueue = support.appendingPathComponent("git-queue.json")
+    static let gitState = support.appendingPathComponent("git-state.json")
     static let doctor = logs.appendingPathComponent("doctor.json")
 
     static func ensure() throws {
@@ -25,6 +26,8 @@ struct Config: Codable {
     var sendTitles: Bool = true
     /// Bildschirmzeit anderer Geräte aus Biome übernehmen (braucht Festplattenvollzugriff)
     var importScreenTime: Bool = true
+    /// Git-Aktivität lokaler Repos sammeln; fehlt der Abschnitt oder `roots`, ist das aus
+    var git: GitConfig?
 
     static func load() throws -> Config {
         try JSONDecoder().decode(Config.self, from: Data(contentsOf: Paths.config))
@@ -38,31 +41,20 @@ struct Config: Codable {
     }
 }
 
-/// Der API-Token liegt im Schlüsselbund, nie in einer Datei.
-enum TokenStore {
-    private static let base: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "dev.rubeen.r-worktime-agent",
-        kSecAttrAccount as String: "api-token",
-    ]
-
-    static func save(_ token: String) throws {
-        SecItemDelete(base as CFDictionary)
-        var item = base
-        item[kSecValueData as String] = Data(token.utf8)
-        let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw AgentError("Schlüsselbund: Speichern fehlgeschlagen (\(status))")
+// In einer Erweiterung, damit der elementweise Initialisierer erhalten bleibt
+extension Config {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        server = try values.decode(String.self, forKey: .server)
+        sendTitles = try values.decodeIfPresent(Bool.self, forKey: .sendTitles) ?? true
+        importScreenTime = try values.decodeIfPresent(Bool.self, forKey: .importScreenTime) ?? true
+        do {
+            git = try values.decodeIfPresent(GitConfig.self, forKey: .git)
+        } catch {
+            // Ein Tippfehler im von Hand gepflegten Abschnitt darf die Aufzeichnung nicht anhalten
+            log("config.json: Abschnitt git ungültig, Git-Aktivität aus (\(error))")
+            git = nil
         }
-    }
-
-    static func load() -> String? {
-        var query = base
-        query[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }
 
