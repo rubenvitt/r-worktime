@@ -1,6 +1,12 @@
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { isCalendarSyncDue } from "@/lib/calendar/settings";
 import { isEncryptionConfigured, TOKEN_KEY_ENV } from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
+import {
+  markSpanFailed,
+  withRootSpan,
+  withSpan,
+} from "@/lib/telemetry/tracing";
 import {
   CalendarSyncInProgressError,
   isCalendarSyncRunning,
@@ -32,14 +38,20 @@ export async function runSchedulerTick(now = new Date()): Promise<void> {
   state.__timingSchedulerTickRunning = true;
 
   try {
-    await runTimingSyncs(now);
-    try {
-      await runCalendarSyncs(now);
-    } catch (error) {
-      console.error(
-        `[calendar-sync] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
-      );
-    }
+    // Je Lauf ein eigener Root-Span: der Tick kommt nicht über Traefik.
+    await withRootSpan("scheduler tick", async () => {
+      await withSpan("timing-sync", () => runTimingSyncs(now));
+      await withSpan("calendar-sync", async (span) => {
+        try {
+          await runCalendarSyncs(now);
+        } catch (error) {
+          markSpanFailed(span, error);
+          console.error(
+            `[calendar-sync] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
+          );
+        }
+      });
+    });
   } finally {
     state.__timingSchedulerTickRunning = false;
   }
@@ -73,21 +85,26 @@ async function runTimingSyncs(now: Date): Promise<void> {
       if (!isSyncDue(integration, now) || isSyncRunning(integration.userId)) {
         continue;
       }
-      try {
-        const stats = await syncTimingForUser(integration.userId, {
-          trigger: "scheduler",
-        });
-        console.info(
-          `[timing-sync] User ${integration.userId}: ${stats.created} neu, ${stats.updated} geändert, ${stats.deleted + stats.replacedFileImports} entfernt`,
-        );
-      } catch (error) {
-        if (error instanceof SyncInProgressError) continue;
-        console.error(
-          `[timing-sync] User ${integration.userId} fehlgeschlagen: ${sanitizeSyncError(error)}`,
-        );
-      }
+      await withSpan("timing-sync user", async (span) => {
+        try {
+          const stats = await syncTimingForUser(integration.userId, {
+            trigger: "scheduler",
+          });
+          console.info(
+            `[timing-sync] User ${integration.userId}: ${stats.created} neu, ${stats.updated} geändert, ${stats.deleted + stats.replacedFileImports} entfernt`,
+          );
+        } catch (error) {
+          if (error instanceof SyncInProgressError) return;
+          markSpanFailed(span, error);
+          console.error(
+            `[timing-sync] User ${integration.userId} fehlgeschlagen: ${sanitizeSyncError(error)}`,
+          );
+        }
+      });
     }
   } catch (error) {
+    const span = trace.getActiveSpan();
+    if (span) markSpanFailed(span, error);
     console.error(
       `[timing-sync] Tick fehlgeschlagen: ${sanitizeSyncError(error)}`,
     );
@@ -115,26 +132,30 @@ export async function runCalendarSyncs(now = new Date()): Promise<void> {
     ) {
       continue;
     }
-    try {
-      const result = await syncCalendarForUser(integration.userId, {
-        trigger: "scheduler",
-      });
-      const { stats } = result;
-      if (result.status === "success") {
-        console.info(
-          `[calendar-sync] User ${integration.userId}: ${stats.created + stats.timingCreated + stats.timingAdopted} neu, ${stats.linked} verknüpft, ${stats.deleted} gelöscht, ${stats.failed} fehlgeschlagen`,
-        );
-      } else {
-        console.warn(
-          `[calendar-sync] User ${integration.userId}: ${result.error}`,
+    await withSpan("calendar-sync user", async (span) => {
+      try {
+        const result = await syncCalendarForUser(integration.userId, {
+          trigger: "scheduler",
+        });
+        const { stats } = result;
+        if (result.status === "success") {
+          console.info(
+            `[calendar-sync] User ${integration.userId}: ${stats.created + stats.timingCreated + stats.timingAdopted} neu, ${stats.linked} verknüpft, ${stats.deleted} gelöscht, ${stats.failed} fehlgeschlagen`,
+          );
+        } else {
+          span.setStatus({ code: SpanStatusCode.ERROR });
+          console.warn(
+            `[calendar-sync] User ${integration.userId}: ${result.error}`,
+          );
+        }
+      } catch (error) {
+        if (error instanceof CalendarSyncInProgressError) return;
+        markSpanFailed(span, error);
+        console.error(
+          `[calendar-sync] User ${integration.userId} fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
         );
       }
-    } catch (error) {
-      if (error instanceof CalendarSyncInProgressError) continue;
-      console.error(
-        `[calendar-sync] User ${integration.userId} fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
-      );
-    }
+    });
   }
 }
 

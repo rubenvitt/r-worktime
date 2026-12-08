@@ -42,7 +42,42 @@ CALENDAR_FEED_HOSTS="timewarp.innoq.io"  # erlaubte Hosts für den Kalender-Feed
 REGISTRATION_ENABLED="false"        # "true" erlaubt neue Accounts über /register
 TRUSTED_PROXY_HOPS="1"              # Proxys vor der App: 1 = nur Traefik, 2 = Cloudflare und Traefik
 ANTHROPIC_API_KEY="..."             # optional: Button „KI-Vorschlag“ beim Nachtragen; sendet Fenstertitel und URLs des Zeitraums an Anthropic
+OTEL_EXPORTER_OTLP_ENDPOINT=""      # optional: OTLP-HTTP-Empfänger für Traces, z. B. http://otel-gateway:4318
+OTEL_SERVICE_NAME="worktime"        # Service-Name der Traces
+LOG_FORMAT=""                       # "json": eine JSON-Zeile je Log mit trace_id/span_id
 ```
+
+## Tracing (OpenTelemetry)
+
+Ohne `OTEL_EXPORTER_OTLP_ENDPOINT` ist das Tracing aus: nichts wird gesendet, die App
+verhält sich wie vorher. Mit Endpunkt startet der Node-Server (`src/instrumentation.ts`,
+`src/lib/telemetry/`) einen Exporter für OTLP über HTTP/protobuf (`<endpunkt>/v1/traces`),
+Batch-Export, beim Herunterfahren (SIGTERM) wird der letzte Batch noch gesendet.
+`OTEL_SDK_DISABLED=true` schaltet es trotz Endpunkt ab.
+
+Gesendet werden:
+
+- **Eingehende Anfragen**: der Server-Span von Next.js, Elternkontext aus `traceparent`
+  (W3C TraceContext), Name und `http.route` als Route-Template (`GET /api/time-entries/[id]`),
+  bei 5xx Status `error`.
+- **Datenbank**: Prisma-Spans (`prisma:client:operation`, `prisma:client:db_query` mit SQL
+  samt Platzhaltern, ohne Werte).
+- **Ausgehendes fetch** (Timing-API, Kalender-Feed, Feiertage, Anthropic): ein Span je Aufruf,
+  `traceparent` wird weitergereicht.
+- **Hintergrundläufe**: je Scheduler-Tick ein eigener Root-Span `scheduler tick` mit
+  `timing-sync`/`calendar-sync` darunter.
+- **Fehler**: `console.error` mit einem `Error` innerhalb eines Spans hängt ein Event
+  `exception` an und setzt Status `error`.
+
+Nicht gesendet werden Query-Strings, Request- und Response-Bodies, Header und Tokens.
+Pfade eingehender Anfragen stehen als Route-Template da, ausgehende URLs nur mit Schema und
+Host (der Kalender-Feed trägt sein Geheimnis im Pfad), URLs in Fehlermeldungen werden
+gekürzt, Meldungen von Prisma-Fehlern (sie zitieren die Abfrage samt Werten) entfallen.
+
+`LOG_FORMAT=json` stellt `console.*` auf eine JSON-Zeile je Aufruf um
+(`{"time","level","msg","trace_id","span_id"}`); Grafana springt über `trace_id` zum Trace.
+Ohne die Variable bleibt das Log Text wie bisher, deshalb ist JSON ein Schalter und kein
+Standard: lokal und in fremden Installationen ändert sich nichts.
 
 ## Verwendung
 
