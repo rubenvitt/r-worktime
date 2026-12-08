@@ -23,6 +23,13 @@ vi.mock("@/services/agent-context.service", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...context,
 }));
+const git = vi.hoisted(() => ({
+  gitActivity: vi.fn(async () => ({ days: [], collectorLastSeen: null })),
+}));
+vi.mock("@/services/git-event.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...git,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
@@ -109,6 +116,27 @@ describe("handleRpc", () => {
     })) as { result: { isError: boolean } };
     expect(tooLong.result.isError).toBe(true);
     expect(context.setAgentContext).toHaveBeenCalledTimes(1);
+  });
+
+  it("liefert Git-Aktivität für Tage oder Zeitpunkte", async () => {
+    const response = (await call("tools/call", {
+      name: "git_activity",
+      arguments: { from: "2026-12-07", to: "2026-12-08", ticket: "13769" },
+    })) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(git.gitActivity).toHaveBeenCalledWith("u1", {
+      from: "2026-12-07",
+      to: "2026-12-08",
+      ticket: "13769",
+    });
+    expect(response.result.isError).toBe(false);
+    expect(response.result.content[0].text).toContain("collectorLastSeen");
+
+    const invalid = (await call("tools/call", {
+      name: "git_activity",
+      arguments: { from: "gestern", to: "heute" },
+    })) as { result: { isError: boolean } };
+    expect(invalid.result.isError).toBe(true);
+    expect(git.gitActivity).toHaveBeenCalledTimes(1);
   });
 
   it("meldet ungültige Argumente als Werkzeugfehler", async () => {

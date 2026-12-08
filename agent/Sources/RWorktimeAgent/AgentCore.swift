@@ -1,10 +1,18 @@
 import AppKit
 import ApplicationServices
 
-/// Aufzeichnen, Bildschirmzeit anderer Geräte übernehmen, senden. Läuft im App- und im Kommandozeilenmodus.
+/// Aufzeichnen, Bildschirmzeit anderer Geräte und Git-Aktivität übernehmen, senden.
+/// Läuft im App- und im Kommandozeilenmodus.
 final class AgentCore {
     private(set) var config: Config
     private let uploader: Uploader
+    private let gitUploader: GitUploader
+    private let gitCollector: GitCollector?
+    /// git läuft abseits des Hauptthreads, damit die Menüleiste nicht hängt
+    private let gitQueue = DispatchQueue(label: "dev.rubeen.r-worktime-agent.git", qos: .utility)
+    private var gitLastRun: Date?
+    private var gitRunning = false
+    private(set) var gitRepoCount: Int?
     private var recorder = Recorder(device: macDeviceName())
     private var sampler = MacSampler()
     private var state = State.load()
@@ -14,10 +22,14 @@ final class AgentCore {
     }
 
     var pendingCount: Int { uploader.count }
+    var gitPendingCount: Int { gitUploader.count }
+    var gitEnabled: Bool { gitCollector != nil }
 
     init(config: Config) {
         self.config = config
         uploader = Uploader(config: config)
+        gitUploader = GitUploader(config: config)
+        gitCollector = config.git.flatMap { $0.isEnabled ? GitCollector(config: $0, stateURL: Paths.gitState) : nil }
         sampler.sendTitles = config.sendTitles
     }
 
@@ -28,7 +40,7 @@ final class AgentCore {
         log("Läuft für \(macDeviceName()), \(uploader.count) Aktivitäten offen")
         timers = [
             Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.tick() },
-            Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.uploader.flush() },
+            Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.everyMinute() },
             Timer(timeInterval: 900, repeats: true) { [weak self] _ in self?.importScreenTime() },
         ]
         timers.forEach { RunLoop.main.add($0, forMode: .common) }
@@ -37,7 +49,39 @@ final class AgentCore {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.finishCurrent() }
         importScreenTime()
+        everyMinute()
+    }
+
+    private func everyMinute() {
         uploader.flush()
+        gitUploader.flush()
+        collectGitIfDue()
+    }
+
+    /// Git-Aktivität alle 15 Minuten und zu den festen Uhrzeiten sammeln. Jeder Lauf meldet sich
+    /// beim Server, auch ohne neue Ereignisse (collectorLastSeen).
+    private func collectGitIfDue() {
+        guard let collector = gitCollector, !paused, !gitRunning,
+              GitSchedule.isDue(now: Date(), lastRun: gitLastRun,
+                                runAt: config.git?.runAt ?? GitSchedule.defaultRunAt) else { return }
+        gitRunning = true
+        let started = Date()
+        gitQueue.async { [weak self] in
+            let run = collector.collect(now: started)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Erst in die Warteschlange (auf der Platte), dann den Stand fortschreiben
+                self.gitUploader.enqueue(run.events)
+                self.gitQueue.async { collector.confirm(run) }
+                self.gitLastRun = started
+                self.gitRunning = false
+                self.gitRepoCount = run.repoCount
+                if !run.events.isEmpty {
+                    log("\(run.events.count) Git-Ereignisse aus \(run.repoCount) Repos gesammelt")
+                }
+                self.gitUploader.flush(heartbeat: true)
+            }
+        }
     }
 
     /// Laufende Aktivität sichern, z. B. vor Beenden, Update oder Ruhezustand.

@@ -59,6 +59,10 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let core {
             list.append(Entry(title: core.paused ? "Pausiert" : "Zeichnet auf"))
             list.append(Entry(title: "\(core.pendingCount) Aktivitäten noch nicht gesendet"))
+            if core.gitEnabled {
+                let repos = core.gitRepoCount.map { "\($0) Repos" } ?? "noch kein Lauf"
+                list.append(Entry(title: "Git: \(repos), \(core.gitPendingCount) Ereignisse noch nicht gesendet"))
+            }
             list.append(Entry(title: "Server: \(core.config.server)"))
         } else {
             list.append(Entry(title: "Nicht eingerichtet"))
@@ -165,11 +169,14 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         titles.state = current?.sendTitles ?? true ? .on : .off
         let screenTime = NSButton(checkboxWithTitle: "Bildschirmzeit anderer Geräte übernehmen", target: nil, action: nil)
         screenTime.state = current?.importScreenTime ?? true ? .on : .off
-        let stack = NSStackView(views: [label("Server"), server, label("API-Token (Einstellungen → Erfassung & API)"), token, titles, screenTime])
+        let gitRoots = NSTextField(string: (current?.git?.roots ?? []).joined(separator: ", "))
+        gitRoots.placeholderString = "leer = aus, z. B. ~/dev"
+        let stack = NSStackView(views: [label("Server"), server, label("API-Token (Einstellungen → Erfassung & API)"), token, titles, screenTime,
+                                        label("Git-Aktivität aus diesen Ordnern (mit Komma getrennt)"), gitRoots])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.frame = NSRect(x: 0, y: 0, width: 360, height: 170)
-        [server, token].forEach { $0.widthAnchor.constraint(equalToConstant: 360).isActive = true }
+        stack.frame = NSRect(x: 0, y: 0, width: 360, height: 220)
+        [server, token, gitRoots].forEach { $0.widthAnchor.constraint(equalToConstant: 360).isActive = true }
 
         let alert = NSAlert()
         alert.messageText = "r-worktime einrichten"
@@ -191,8 +198,19 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try TokenStore.save(newToken)
             }
             guard TokenStore.load() != nil else { throw AgentError("Token fehlt") }
-            try Config(server: address, sendTitles: titles.state == .on,
-                       importScreenTime: screenTime.state == .on).save()
+            // Vom bisherigen Stand ausgehen: der Abschnitt git wird sonst von Hand gepflegt
+            var updated = current ?? Config(server: address)
+            updated.server = address
+            updated.sendTitles = titles.state == .on
+            updated.importScreenTime = screenTime.state == .on
+            let roots = gitRoots.stringValue.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            if !roots.isEmpty || updated.git != nil {
+                var git = updated.git ?? GitConfig()
+                git.roots = roots
+                updated.git = git
+            }
+            try updated.save()
             if core == nil {
                 startCore()
                 refreshWindow()

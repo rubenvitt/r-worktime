@@ -11,6 +11,9 @@ Kleiner macOS-Agent, der die Bildschirm-Aktivität aufzeichnet und an r-worktime
   Das Dateiformat (SEGB mit Protobuf) ist undokumentiert; abgeglichen mit Timing, das dieselbe
   Quelle liest. Ein neues oder wiederhergestelltes Gerät bekommt eine neue ID.
 
+- **Git (optional):** Commits und Branch-Wechsel aus lokalen Repos, siehe
+  [Git-Aktivität](#git-aktivität).
+
 Aktivität ist ein Rohsignal: Sie zählt nirgends als Arbeitszeit. Abgeschlossene Abschnitte
 liegen bis zur Annahme durch den Server in `~/Library/Application Support/r-worktime-agent/queue.json`.
 
@@ -27,6 +30,57 @@ liegen bis zur Annahme durch den Server in `~/Library/Application Support/r-work
    (Bildschirmzeit anderer Geräte), dort „R-Worktime Agent“ erlauben.
 
 Die Freigaben hängen an der Signatur (Developer ID) und bleiben über Updates erhalten.
+
+## Git-Aktivität
+
+Bildschirm-Aktivität zeigt, dass die IDE offen war, aber nicht, an welchem Ticket. Der Agent
+liest deshalb auf Wunsch das HEAD-Reflog lokaler Repos und schickt daraus zwei Arten von
+Ereignissen: **Commits** des eigenen Autors (auch per `--amend` ersetzte und selbst erzeugte
+Merges; keine Rebase-, Pull- oder Cherry-Pick-Einträge) und **Branch-Wechsel**. Der Server
+macht daraus Sitzungen (MCP `git_activity`).
+
+Einschalten: Menü → **Server einrichten …** → „Git-Aktivität aus diesen Ordnern“, oder
+`configure --git-roots ~/dev`. Alles Weitere steht im Abschnitt `git` der
+`~/Library/Application Support/r-worktime-agent/config.json` (danach App neu starten):
+
+```json
+{
+  "server": "https://<dein-host>",
+  "git": {
+    "roots": ["~/dev"],
+    "exclude": ["forks/*", "archiv"],
+    "authors": ["ich@firma.example"],
+    "projects": [
+      { "match": { "remote": "dev.azure.com/kunde/*" }, "project": "Work ▸ Kunde ▸ Projekt" },
+      { "match": { "repo": "intern-tool" }, "project": "Work ▸ Intern ▸ Tool" },
+      { "match": { "remote": "github.com/ich/*" }, "project": "Personal" }
+    ],
+    "tickets": [{ "match": { "remote": "gitlab.com/*" }, "message": ["#(\\d+)"] }],
+    "runAt": ["16:30"]
+  }
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `roots` | Ordner, die bis Tiefe 4 nach Repos durchsucht werden (einmal am Tag oder wenn sich der Ordner ändert). Leer = aus. Versteckte Ordner, `node_modules` und Repos in Repos werden übersprungen. |
+| `exclude` | Muster gegen den Pfad relativ zum Ordner oder den Namen; `*` steht für beliebig viele Zeichen (auch `/`), `?` für eines. Ausgeschlossenes wird nie gelesen. |
+| `authors` | Eigene Autor-Adressen. Zusätzlich gilt immer `user.email` des jeweiligen Repos; Commits anderer Autoren werden nie übernommen. |
+| `projects` | Repo → Projektpfad, der erste Treffer gewinnt. `remote` ist Host/Pfad ohne Schema, Zugangsdaten und `.git` (Azure DevOps: `dev.azure.com/<Org>/<Projekt>/<Repo>`), `repo` der Ordnername. |
+| `tickets` | Eigene Ticket-Muster (reguläre Ausdrücke, erste Klammergruppe = Ticket) für passende Repos; ohne `match` für alle. Standard: Nummer mit 4 bis 6 Ziffern aus dem Branch (`feature/13769-…`), sonst `AB#13769` oder `EHUB-13769` aus dem Betreff. |
+| `runAt` | Zusätzliche feste Läufe als `HH:mm` (Standard `16:30`), neben dem Lauf alle 15 Minuten. |
+
+Gesendet werden nur Metadaten: Zeitpunkt, Repo-Name, Pfad relativ zum Ordner, Remote,
+Branch, Ticket, Commit-Hash und der Betreff (höchstens 120 Zeichen). Keine Diffs, keine
+Dateinamen, keine Commit-Texte, keine absoluten Pfade. Fällt Netz oder Server aus, warten die
+Ereignisse in `git-queue.json` neben `queue.json`. Jeder Lauf meldet sich beim Server, auch
+ohne neue Ereignisse; `Pausieren` hält auch das an.
+
+Zum Prüfen der Einrichtung zeigt `git-scan --days 2` (siehe [Kommandozeile](#kommandozeile)),
+was gesammelt würde, ohne zu senden.
+
+Liegen die Repos unter Dokumente, Schreibtisch oder Downloads, fragt macOS beim ersten Lauf
+nach dem Zugriff auf den Ordner.
 
 ## Updates
 
@@ -61,9 +115,10 @@ Mit Argumenten läuft dasselbe Programm ohne Menüleiste:
 
 ```bash
 AGENT="/Applications/R-Worktime Agent.app/Contents/MacOS/r-worktime-agent"
-"$AGENT" configure --server https://<dein-host> [--no-titles] [--no-screen-time]
+"$AGENT" configure --server https://<dein-host> [--no-titles] [--no-screen-time] [--git-roots ~/dev]
 "$AGENT" set-token    # Token auf der Standardeingabe
 "$AGENT" run          # aufzeichnen ohne Menüleiste
+"$AGENT" git-scan     # Git-Aktivität der letzten 7 Tage als JSON, ohne zu senden (--days <n>)
 ```
 
 ## Prüfen

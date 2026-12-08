@@ -253,6 +253,21 @@ und `GET /api/tracking/activities/hours?date=` (pro Stunde und Gerät, Top-3-App
 `activities_list` und `activity_hours`. Aktivität ist ein Rohsignal und zählt nirgends als
 Arbeitszeit.
 
+### Git-Aktivität
+
+Derselbe Agent liest auf Wunsch das HEAD-Reflog lokaler Repos (Commits des eigenen Autors
+und Branch-Wechsel, nur Metadaten) und schickt die Ereignisse an
+`POST /api/tracking/git-events` (`{"events": […]}`, höchstens 500 je Stapel, gleiche `id`
+überschreibt; ein leerer Stapel meldet nur, dass der Collector läuft). Der Server bewahrt sie
+60 Tage auf. Abfragen: `GET /api/tracking/git-events?from=&to=&repo=&ticket=` (Rohereignisse)
+und per MCP `git_activity`: Sitzungen je Tag mit Repo, Branch, Ticket, zugeordnetem Projekt
+und Commits, dazu `collectorLastSeen`, um „nichts gearbeitet“ von „Mac aus“ zu unterscheiden.
+Eine Sitzung sind zusammenhängende Ereignisse eines Repos auf demselben Branch; sie endet am
+letzten Commit oder am Wechsel auf einen anderen Branch, mehr als 90 Minuten ohne Ereignis
+teilen sie. Nach einem Checkout ohne Folgeereignis gelten höchstens 90 Minuten als Arbeit auf
+dem Branch. Einrichtung (Ordner, Projekt-Zuordnung, Ticket-Muster) im
+[Agenten](agent/README.md#git-aktivität).
+
 Das Session-Journal von Claude Code (Tagesdateien `<sphäre>/JJJJ-MM-TT.md`) nimmt
 `POST /api/tracking/journal` mit API-Token an: `{"files": ["<Markdown>", …]}`, je Datei werden
 die Einträge des Tags ersetzt. Bei uns schickt das Vault Cockpit jede geänderte Datei.

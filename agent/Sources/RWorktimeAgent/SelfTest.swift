@@ -113,6 +113,8 @@ func selfTest() throws {
     let json = String(data: try isoEncoder.encode(switched[0]), encoding: .utf8) ?? ""
     try check(json.contains("\"start\":\"2026-01-05T08:00:00Z\""), "ISO-8601-Datum: \(json)")
 
+    try gitSelfTest()
+
     // Updater: Versionsvergleich und Auswahl des Releases
     try check(Updater.isVersion("1.0.10", newerThan: "1.0.9") && !Updater.isVersion("1.0", newerThan: "1.0.0"),
               "Versionen numerisch verglichen")
