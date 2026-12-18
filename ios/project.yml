@@ -33,9 +33,8 @@ targets:
         INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: "Erkennt Fahrten auch, wenn die App geschlossen ist, und meldet sie an r-worktime."
         INFOPLIST_KEY_NSMotionUsageDescription: "Unterscheidet Auto, Zug, Gehen und Stillstand, damit Reisen richtig erkannt werden."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # Lokal: eigenes Team in Xcode wählen. Die TestFlight-CI setzt Manual und das Profil.
+        # Automatische Signierung, lokal wie in der TestFlight-CI (Team H95J852PKP)
         CODE_SIGN_STYLE: Automatic
-        PROVISIONING_PROFILE_SPECIFIER: $(CI_PROVISIONING_PROFILE)
     info:
       path: RWorktimeTravel/Info.plist
       properties:
