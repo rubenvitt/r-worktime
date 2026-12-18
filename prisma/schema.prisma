@@ -673,6 +673,7 @@ model Trip {
   // Einordnung: auto (Regeln) oder manual (Korrektur, bleibt bei neuem Abruf)
   purpose     String   // work | personal | ignore
   purposeBy   String   @default("auto") // auto | manual
+  modeBy      String   @default("auto") // auto | manual (Verkehrsmittel von Hand)
   // Buchung: booked, overlap (es gab schon einen Eintrag), ignored, short
   status      String
   entryId     String?  // gebuchter Eintrag in time_entries bzw. personal_entries

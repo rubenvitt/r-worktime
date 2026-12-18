@@ -8,6 +8,7 @@ const db = vi.hoisted(() => {
       findMany: vi.fn(async (): Promise<unknown[]> => []),
       create: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     travelPlace: {
       findMany: vi.fn(async (): Promise<unknown[]> => []),
@@ -43,6 +44,7 @@ vi.mock("@/services/overtime.service", () => ({
 
 import { overtimeService } from "@/services/overtime.service";
 import {
+  deleteTrips,
   ingestTrips,
   tripBatchSchema,
   tripPatchSchema,
@@ -299,5 +301,49 @@ describe("listTrips", () => {
     expect(args.where.startTime.lt.toISOString()).toBe(
       "2026-12-16T23:00:00.000Z",
     );
+  });
+});
+
+describe("Handy-Fahrten", () => {
+  it("ein von Hand gewähltes Verkehrsmittel überlebt den nächsten Lauf", async () => {
+    const existing = {
+      ...lastRow,
+      id: "trip9",
+      source: "phone",
+      externalId: "iPhone:x",
+      vehicle: null,
+      mode: "train",
+      modeBy: "manual",
+      purposeBy: "auto",
+      startTime: new Date(input.startTime),
+      endTime: new Date(input.endTime),
+      distanceKm: 371,
+      startName: "Bruchsal",
+      endName: "Hannover",
+      startLat: 49.125,
+      startLon: 8.6,
+      endLat: 52.376,
+      endLon: 9.732,
+    };
+    db.trip.findUnique.mockResolvedValueOnce(existing);
+    const result = await ingestTrips("u1", "phone", [
+      { ...input, externalId: "iPhone:x", vehicle: null, mode: "unclear" },
+    ]);
+    expect(result.unchanged).toBe(1);
+    expect(db.trip.update).not.toHaveBeenCalled();
+  });
+
+  it("deleteTrips entfernt Fahrt und gebuchten Eintrag", async () => {
+    db.trip.findMany.mockResolvedValueOnce([
+      { id: "t1", entryId: "e1", entryKind: "work" },
+    ]);
+    expect(await deleteTrips("u1", ["t1"])).toBe(1);
+    expect(db.timeEntry.deleteMany).toHaveBeenCalledWith({
+      where: { id: "e1", userId: "u1", source: "TRAVEL" },
+    });
+    expect(db.trip.deleteMany).toHaveBeenCalledWith({
+      where: { userId: "u1", id: { in: ["t1"] } },
+    });
+    expect(overtimeService.invalidateCache).toHaveBeenCalledWith("u1");
   });
 });

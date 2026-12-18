@@ -529,11 +529,21 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   ignored: { label: "ignoriert", tone: "neutral" },
 };
 
+const MODE_LABEL: Record<TripView["mode"], string> = {
+  car: "Auto",
+  train: "Zug",
+  flight: "Flug",
+  unclear: "Unklar",
+};
+
 function tripLabel(trip: TripView): string {
   const from = shortPlaceName(trip.startName);
   const to = shortPlaceName(trip.endName);
-  if (from && to) return `${from} → ${to}`;
-  if (to) return `nach ${to}`;
+  const route = from && to ? `${from} → ${to}` : to ? `nach ${to}` : null;
+  if (trip.source === "phone") {
+    return route ? `${MODE_LABEL[trip.mode]}: ${route}` : MODE_LABEL[trip.mode];
+  }
+  if (route) return route;
   return trip.vehicle ? `Fahrt (${trip.vehicle})` : "Fahrt";
 }
 
@@ -567,7 +577,7 @@ export function TripsPanel({
       {!trips || trips.length === 0 ? (
         <EmptyState
           title="Noch keine Fahrten"
-          description="Sobald Skoda verbunden ist, erscheinen hier die erkannten Fahrten."
+          description="Sobald Skoda oder das iPhone verbunden ist, erscheinen hier die erkannten Fahrten und Reisen."
         />
       ) : (
         <ul className="divide-y">
@@ -590,6 +600,29 @@ export function TripsPanel({
                   </p>
                 </div>
                 <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                {trip.source === "phone" && (
+                  <Select
+                    value={trip.mode}
+                    disabled={update.isPending}
+                    onValueChange={(mode) =>
+                      update.mutate(
+                        { id: trip.id, mode: mode as TripView["mode"] },
+                        { onError: (error) => toast.error(error.message) },
+                      )
+                    }
+                  >
+                    <SelectTrigger className="w-28" aria-label="Verkehrsmittel">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(MODE_LABEL).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 <Select
                   value={trip.purpose}
                   disabled={update.isPending}

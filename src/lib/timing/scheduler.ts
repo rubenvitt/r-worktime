@@ -12,6 +12,7 @@ import {
   isCalendarSyncRunning,
   syncCalendarForUser,
 } from "@/services/calendar-sync.service";
+import { runPhoneDetections } from "@/services/phone-trips.service";
 import { runSkodaSyncs } from "@/services/skoda-sync.service";
 import {
   isSyncRunning,
@@ -60,6 +61,17 @@ export async function runSchedulerTick(now = new Date()): Promise<void> {
           markSpanFailed(span, error);
           console.error(
             `[skoda-sync] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
+          );
+        }
+      });
+      // Reise-Tracking: Reisen aus den iPhone-Punkten erkennen (eigene Fälligkeit, 30 min)
+      await withSpan("phone-trips", async (span) => {
+        try {
+          await runPhoneDetections(now);
+        } catch (error) {
+          markSpanFailed(span, error);
+          console.error(
+            `[phone-trips] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
           );
         }
       });

@@ -328,7 +328,16 @@ alles unter **Einstellungen → Reisen**:
 - **iPhone:** Die App „Reisen“ in `ios/` (siehe `ios/README.md`) schickt Standort und
   Bewegungsart per API-Token an `POST /api/tracking/movement` (`GET` mit `from`/`to` liefert
   sie zurück, `GET /api/tracking/movement/devices` zeigt die Geräte). Genaues GPS läuft nur
-  unterwegs. Aus diesen Punkten entstehen später Zug- und Flugreisen.
+  unterwegs.
+- **Reisen erkennen:** Der Scheduler zerlegt die iPhone-Punkte alle 30 Minuten (letzte 3 Tage,
+  nur Abschnitte, die seit 45 min vorbei sind) in Abschnitte: unterwegs heißt Core Motion
+  „Fahrzeug“ oder über 25 km/h, Halte bis 10 min gehören dazu. Dann in fester Reihenfolge:
+  **Flug** (über 250 km/h bei mindestens 100 km), **Auto** (Skoda-Fahrten werden
+  herausgeschnitten, die bucht Skoda), **Zug** (Bahnhof an Start und Ende), sonst **unklar**.
+  Bahnhöfe und Flughäfen kommen aus OpenStreetMap über die öffentliche Overpass-API; dorthin
+  gehen nur Start- und Endpunkte, auf rund 100 m gerundet. Ist Overpass nicht erreichbar,
+  bleibt die Reise unklar und wird beim nächsten Lauf nachgebessert. Verkehrsmittel und Zweck
+  lassen sich in der Fahrtenliste korrigieren und bleiben dann so.
 - **Fahrten:** die letzten 14 Tage mit Status; Dienstreise, privat oder ignorieren per Auswahl.
   Eine Korrektur bucht den Eintrag neu und überlebt jeden neuen Abruf.
 
