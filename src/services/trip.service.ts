@@ -134,6 +134,8 @@ export interface TripView {
   status: string;
   entryId: string | null;
   entryKind: string | null;
+  /** Der gebuchte Eintrag (gerundet), sonst null */
+  booking: { projectPath: string; start: string; end: string } | null;
 }
 
 function point(lat: number | null, lon: number | null) {
@@ -160,7 +162,51 @@ function toView(row: TripRow): TripView {
     status: row.status,
     entryId: row.entryId,
     entryKind: row.entryKind,
+    booking: null,
   };
+}
+
+/** Hängt den gebuchten Eintrag an (Projekt und gerundete Zeiten). */
+async function withBookings(userId: string, rows: TripRow[]) {
+  const ids = (kind: string) =>
+    rows
+      .filter((row) => row.entryKind === kind && row.entryId)
+      .map((row) => row.entryId as string);
+  const select = {
+    id: true,
+    projectPath: true,
+    startTime: true,
+    endTime: true,
+  };
+  const [work, personal] = await Promise.all([
+    ids("work").length
+      ? prisma.timeEntry.findMany({
+          where: { userId, id: { in: ids("work") } },
+          select,
+        })
+      : [],
+    ids("personal").length
+      ? prisma.personalEntry.findMany({
+          where: { userId, id: { in: ids("personal") } },
+          select,
+        })
+      : [],
+  ]);
+  const entries = new Map(
+    [...work, ...personal].map((entry) => [entry.id, entry]),
+  );
+  return rows.map((row) => {
+    const view = toView(row);
+    const entry = row.entryId ? entries.get(row.entryId) : undefined;
+    if (entry) {
+      view.booking = {
+        projectPath: entry.projectPath ?? "",
+        start: berlinIsoString(entry.startTime),
+        end: berlinIsoString(entry.endTime),
+      };
+    }
+    return view;
+  });
 }
 
 function factsOf(row: TripRow): TripFacts {
@@ -479,7 +525,7 @@ export async function listTrips(
     },
     orderBy: { startTime: "asc" },
   });
-  return rows.map(toView);
+  return withBookings(userId, rows);
 }
 
 /** Korrektur von Hand: Zweck oder Verkehrsmittel ändern, Eintrag neu buchen. */
@@ -503,7 +549,8 @@ export async function updateTrip(
     return classifyAndBook(tx, userId, row, places);
   });
   if (outcome.workChanged) overtimeService.invalidateCache(userId);
-  return toView(outcome.row);
+  const [view] = await withBookings(userId, [outcome.row]);
+  return view;
 }
 
 /** Löscht Fahrten samt ihrem gebuchten Eintrag (etwa überholte Handy-Abschnitte). */

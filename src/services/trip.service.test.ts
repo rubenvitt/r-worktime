@@ -304,6 +304,43 @@ describe("listTrips", () => {
   });
 });
 
+describe("listTrips mit Buchung", () => {
+  it("hängt Projekt und gerundete Zeiten des Eintrags an", async () => {
+    const { listTrips } = await import("./trip.service");
+    db.trip.findMany.mockResolvedValueOnce([
+      {
+        ...lastRow,
+        id: "t1",
+        source: "phone",
+        mode: "train",
+        modeBy: "auto",
+        purpose: "work",
+        purposeBy: "auto",
+        status: "booked",
+        startTime: new Date("2026-12-16T07:02:00Z"),
+        endTime: new Date("2026-12-16T08:01:00Z"),
+        distanceKm: null,
+        entryId: "e1",
+        entryKind: "work",
+      },
+    ]);
+    db.timeEntry.findMany.mockResolvedValueOnce([
+      {
+        id: "e1",
+        projectPath: "Work ▸ INNOQ ▸ 🚂 Reisezeit",
+        startTime: new Date("2026-12-16T07:00:00Z"),
+        endTime: new Date("2026-12-16T08:05:00Z"),
+      },
+    ]);
+    const [trip] = await listTrips("u1", "2026-12-16", "2026-12-16");
+    expect(trip.booking).toEqual({
+      projectPath: "Work ▸ INNOQ ▸ 🚂 Reisezeit",
+      start: "2026-12-16T08:00:00+01:00",
+      end: "2026-12-16T09:05:00+01:00",
+    });
+  });
+});
+
 describe("Handy-Fahrten", () => {
   it("ein von Hand gewähltes Verkehrsmittel überlebt den nächsten Lauf", async () => {
     const existing = {

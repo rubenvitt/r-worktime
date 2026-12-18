@@ -11,7 +11,7 @@ struct RWorktimeTravelApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(recorder: .shared)
+            RootView(recorder: .shared)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Recorder.shared.uploadNow() }

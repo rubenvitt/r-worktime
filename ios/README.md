@@ -5,7 +5,13 @@ Daraus erkennt r-worktime Fahrten, Zug- und Flugreisen (Epic RWT-12).
 
 - `TravelCore/`: plattformunabhängige Logik (Datenformat, Warteschlange auf der Platte,
   wann das genaue GPS läuft). Tests: `cd TravelCore && swift test`.
-- `RWorktimeTravel/`: die SwiftUI-App (Core Location, Core Motion, Upload).
+- `RWorktimeTravel/`: die SwiftUI-App mit drei Reitern:
+  - **Heute:** Karte mit allen Strecken des Tages, darunter die Reisen; Tag vor und zurück.
+  - **Monat:** Kilometer je Verkehrsmittel, Karte, alle Reisen.
+  - **Aufzeichnung:** an/aus, Status, Einstellungen.
+  Tipp auf eine Reise zeigt Route, Halte (ab 5 min) und den gebuchten Eintrag. Verkehrsmittel
+  und Dienstreise/privat/ignorieren lassen sich dort ändern; die Änderung geht sofort per
+  `PATCH /api/tracking/trips/:id` an r-worktime und bleibt bei späteren Läufen erhalten.
 - `project.yml`: Xcode-Projekt für [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ## Aufs iPhone (TestFlight)
