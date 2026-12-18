@@ -29,6 +29,15 @@ export interface Segment {
   maxSpeedKmh: number;
   /** Anteil der Zeit, in der Core Motion „Fahrzeug“ meldete (0–1) */
   automotiveShare: number;
+  /** Halte unterwegs (ohne Start und Ende), längste zuerst */
+  stops: Stop[];
+}
+
+export interface Stop {
+  lat: number;
+  lon: number;
+  start: Date;
+  end: Date;
 }
 
 /** Ab diesem Tempo gilt man als unterwegs (25 km/h). */
@@ -45,6 +54,12 @@ export const MIN_SEGMENT_MS = 5 * 60_000;
 /** Flug: über 250 km/h zwischen zwei Punkten bei mindestens 100 km Strecke. */
 export const FLIGHT_KMH = 250;
 export const FLIGHT_MIN_KM = 100;
+
+/** Halt: mindestens 45 s, höchstens MAX_PAUSE_MS, innerhalb von 150 m. */
+export const STOP_MIN_MS = 45_000;
+const STOP_RADIUS_M = 150;
+/** Halte nahe Start oder Ende zählen nicht (Anfahrt, Parkplatz, Bahnsteig). */
+const STOP_EDGE_MS = 3 * 60_000;
 
 interface Interval {
   start: number;
@@ -128,6 +143,58 @@ function merge(intervals: Interval[], gap: number): Interval[] {
     }
   }
   return result;
+}
+
+/**
+ * Halte innerhalb einer Spur: aufeinanderfolgende Punkte, die 45 s bis 10 min lang
+ * im Umkreis von 150 m bleiben. Ein Zug hält regelmäßig an Bahnhöfen, ein Auto auf der
+ * Autobahn kaum; Ampeln sind meist kürzer als 45 s.
+ */
+export function findStops(track: RawPoint[]): Stop[] {
+  if (track.length < 2) return [];
+  const first = track[0].time.getTime();
+  const last = track[track.length - 1].time.getTime();
+  const stops: Stop[] = [];
+  let i = 0;
+  while (i < track.length - 1) {
+    const anchor = track[i];
+    let j = i;
+    while (
+      j + 1 < track.length &&
+      distanceMeters(
+        anchor.latitude,
+        anchor.longitude,
+        track[j + 1].latitude,
+        track[j + 1].longitude,
+      ) <= STOP_RADIUS_M
+    ) {
+      j++;
+    }
+    const start = anchor.time.getTime();
+    const end = track[j].time.getTime();
+    const ms = end - start;
+    if (
+      j > i &&
+      ms >= STOP_MIN_MS &&
+      ms <= MAX_PAUSE_MS &&
+      start - first >= STOP_EDGE_MS &&
+      last - end >= STOP_EDGE_MS
+    ) {
+      stops.push({
+        lat: anchor.latitude,
+        lon: anchor.longitude,
+        start: anchor.time,
+        end: track[j].time,
+      });
+    }
+    i = j > i ? j : i + 1;
+  }
+  return stops.sort(
+    (a, b) =>
+      b.end.getTime() -
+      b.start.getTime() -
+      (a.end.getTime() - a.start.getTime()),
+  );
 }
 
 /**
@@ -232,6 +299,7 @@ export function buildSegments(
       distanceKm: Math.round(meters / 100) / 10,
       maxSpeedKmh: Math.round(maxKmh),
       automotiveShare: length > 0 ? Math.min(1, automotiveMs / length) : 0,
+      stops: findStops(track),
     });
   }
 
@@ -250,14 +318,20 @@ export interface ModeHints {
   /** Bahnhof (OSM railway=station/halt) nahe Start bzw. Ende */
   startStation: string | null;
   endStation: string | null;
+  /** Geprüfte Halte unterwegs und wie viele davon an einem Bahnhof lagen */
+  stopsChecked?: number;
+  stopsAtStation?: number;
 }
 
 /** Ab diesem Anteil gehört der Abschnitt zur Skoda-Fahrt. */
 export const SKODA_SHARE = 0.5;
+/** Halte-Muster Zug: mindestens 2 Halte an Bahnhöfen, die Mehrheit der geprüften. */
+export const TRAIN_STATION_STOPS = 2;
 
 /**
  * Regeln in fester Reihenfolge: Flug (Tempo), Auto (Skoda deckt den Abschnitt),
- * Zug (Bahnhof an Start und Ende), sonst unklar.
+ * Zug (Bahnhof an Start und Ende, oder Halte-Muster: mehrere Halte an Bahnhöfen,
+ * etwa wenn man am Bahnhof abgeholt wurde), sonst unklar.
  */
 export function segmentMode(segment: Segment, hints: ModeHints): SegmentMode {
   if (
@@ -268,5 +342,13 @@ export function segmentMode(segment: Segment, hints: ModeHints): SegmentMode {
   }
   if (hints.skodaShare >= SKODA_SHARE) return "car";
   if (hints.startStation && hints.endStation) return "train";
+  if (stopPatternIsTrain(hints)) return "train";
   return "unclear";
+}
+
+/** Halte-Muster: die meisten Halte unterwegs lagen an Bahnhöfen. */
+export function stopPatternIsTrain(hints: ModeHints): boolean {
+  const checked = hints.stopsChecked ?? 0;
+  const atStation = hints.stopsAtStation ?? 0;
+  return atStation >= TRAIN_STATION_STOPS && atStation * 2 > checked;
 }

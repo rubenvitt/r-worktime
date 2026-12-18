@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSegments,
+  findStops,
   type RawActivity,
   type RawPoint,
   segmentMode,
@@ -136,6 +137,7 @@ describe("segmentMode", () => {
     distanceKm: 110,
     maxSpeedKmh: 160,
     automotiveShare: 1,
+    stops: [],
   };
 
   it("Skoda deckt den Abschnitt: Auto", () => {
@@ -158,6 +160,39 @@ describe("segmentMode", () => {
     ).toBe("train");
   });
 
+  it("Halte-Muster: mehrere Halte an Bahnhöfen, Zug auch ohne Bahnhof am Ende", () => {
+    expect(
+      segmentMode(segment, {
+        skodaShare: 0,
+        startStation: "Bruchsal",
+        endStation: null,
+        stopsChecked: 3,
+        stopsAtStation: 2,
+      }),
+    ).toBe("train");
+  });
+
+  it("einzelner Halt am Bahnhof reicht nicht (Autobahn neben der Bahn)", () => {
+    expect(
+      segmentMode(segment, {
+        skodaShare: 0,
+        startStation: null,
+        endStation: null,
+        stopsChecked: 4,
+        stopsAtStation: 1,
+      }),
+    ).toBe("unclear");
+    expect(
+      segmentMode(segment, {
+        skodaShare: 0,
+        startStation: null,
+        endStation: null,
+        stopsChecked: 4,
+        stopsAtStation: 2,
+      }),
+    ).toBe("unclear");
+  });
+
   it("sonst unklar", () => {
     expect(
       segmentMode(segment, {
@@ -166,5 +201,34 @@ describe("segmentMode", () => {
         endStation: null,
       }),
     ).toBe("unclear");
+  });
+});
+
+describe("findStops", () => {
+  /** Fahrt mit Halten: je Minute ein Punkt, an den Halten bleibt der Ort gleich. */
+  function withStops(stopsAt: number[], stopMinutes: number) {
+    const result: RawPoint[] = [];
+    let lat = 49;
+    for (let m = 0; m <= 60; m++) {
+      const stopping = stopsAt.some((s) => m > s && m <= s + stopMinutes);
+      if (!stopping) lat += 0.015;
+      result.push(point(m, lat, 8.6, stopping ? 0 : 100));
+    }
+    return result;
+  }
+
+  it("findet Halte ab 45 s, längste zuerst", () => {
+    const stops = findStops(withStops([15, 35], 2));
+    expect(stops).toHaveLength(2);
+    expect(stops[0].end.getTime() - stops[0].start.getTime()).toBe(120_000);
+  });
+
+  it("ignoriert Halte am Anfang und Ende sowie sehr lange Pausen", () => {
+    expect(findStops(withStops([1], 2))).toHaveLength(0);
+    expect(findStops(withStops([20], 15))).toHaveLength(0);
+  });
+
+  it("durchgehende Fahrt hat keine Halte", () => {
+    expect(findStops(track(0, 60, 120))).toHaveLength(0);
   });
 });

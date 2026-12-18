@@ -30,6 +30,17 @@ vi.mock("@/services/git-event.service", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...git,
 }));
+const trips = vi.hoisted(() => ({
+  listTrips: vi.fn(async () => []),
+  updateTrip: vi.fn(async (_userId: string, id: string, patch: object) => ({
+    id,
+    ...patch,
+  })),
+}));
+vi.mock("@/services/trip.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...trips,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
@@ -67,6 +78,8 @@ describe("handleRpc", () => {
     const names = response.result.tools.map((tool) => tool.name);
     expect(names).toContain("time_entry_create");
     expect(names).toContain("timer_stop");
+    expect(names).toContain("trips_list");
+    expect(names).toContain("trip_classify");
     for (const tool of response.result.tools) {
       expect(tool.inputSchema.type).toBe("object");
     }
@@ -137,6 +150,39 @@ describe("handleRpc", () => {
     })) as { result: { isError: boolean } };
     expect(invalid.result.isError).toBe(true);
     expect(git.gitActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it("listet und korrigiert Reisen fürs Tages-Review", async () => {
+    await call("tools/call", {
+      name: "trips_list",
+      arguments: { from: "2026-12-15", to: "2026-12-15" },
+    });
+    expect(trips.listTrips).toHaveBeenCalledWith(
+      "u1",
+      "2026-12-15",
+      "2026-12-15",
+    );
+
+    await call("tools/call", {
+      name: "trip_classify",
+      arguments: { id: "t1", purpose: "personal", mode: "train" },
+    });
+    expect(trips.updateTrip).toHaveBeenCalledWith("u1", "t1", {
+      purpose: "personal",
+      mode: "train",
+    });
+
+    const empty = (await call("tools/call", {
+      name: "trip_classify",
+      arguments: { id: "t1" },
+    })) as { result: { isError: boolean } };
+    expect(empty.result.isError).toBe(true);
+    const wrong = (await call("tools/call", {
+      name: "trip_classify",
+      arguments: { id: "t1", mode: "bike" },
+    })) as { result: { isError: boolean } };
+    expect(wrong.result.isError).toBe(true);
+    expect(trips.updateTrip).toHaveBeenCalledTimes(1);
   });
 
   it("meldet ungültige Argumente als Werkzeugfehler", async () => {
