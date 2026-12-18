@@ -130,6 +130,7 @@ export interface TripView {
   endPoint: { lat: number; lon: number } | null;
   purpose: TripPurpose;
   purposeBy: "auto" | "manual";
+  modeBy: "auto" | "manual";
   status: string;
   entryId: string | null;
   entryKind: string | null;
@@ -155,6 +156,7 @@ function toView(row: TripRow): TripView {
     endPoint: point(row.endLat, row.endLon),
     purpose: row.purpose as TripPurpose,
     purposeBy: row.purposeBy as "auto" | "manual",
+    modeBy: row.modeBy as "auto" | "manual",
     status: row.status,
     entryId: row.entryId,
     entryKind: row.entryKind,
@@ -382,8 +384,8 @@ export interface IngestResult {
 
 /**
  * Nimmt einen Stapel Fahrten an. Neue und geänderte Fahrten werden (neu) gebucht,
- * unveränderte bleiben, wie sie sind. Eine Korrektur von Hand (purposeBy manual)
- * überlebt jeden neuen Abruf.
+ * unveränderte bleiben, wie sie sind. Korrekturen von Hand (purposeBy bzw. modeBy
+ * manual) überleben jeden neuen Abruf.
  */
 export async function ingestTrips(
   userId: string,
@@ -402,7 +404,7 @@ export async function ingestTrips(
   const places = await loadPlaces(prisma, userId);
   let workChanged = false;
 
-  for (const input of trips) {
+  for (let input of trips) {
     const data = {
       vehicle: input.vehicle ?? null,
       mode: input.mode,
@@ -425,6 +427,11 @@ export async function ingestTrips(
         },
       },
     });
+    // Von Hand gewähltes Verkehrsmittel bleibt
+    if (existing?.modeBy === "manual") {
+      input = { ...input, mode: existing.mode as TripMode };
+      data.mode = input.mode;
+    }
     if (existing && sameFacts(existing, input)) {
       result.unchanged++;
       continue;
@@ -489,7 +496,7 @@ export async function updateTrip(
     const row = await tx.trip.update({
       where: { id },
       data: {
-        ...(patch.mode && { mode: patch.mode }),
+        ...(patch.mode && { mode: patch.mode, modeBy: "manual" }),
         ...(patch.purpose && { purpose: patch.purpose, purposeBy: "manual" }),
       },
     });
@@ -497,6 +504,21 @@ export async function updateTrip(
   });
   if (outcome.workChanged) overtimeService.invalidateCache(userId);
   return toView(outcome.row);
+}
+
+/** Löscht Fahrten samt ihrem gebuchten Eintrag (etwa überholte Handy-Abschnitte). */
+export async function deleteTrips(userId: string, ids: string[]) {
+  if (ids.length === 0) return 0;
+  let workChanged = false;
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.trip.findMany({ where: { userId, id: { in: ids } } });
+    for (const row of rows) {
+      workChanged = (await removeBooking(tx, userId, row)) || workChanged;
+    }
+    await tx.trip.deleteMany({ where: { userId, id: { in: ids } } });
+  });
+  if (workChanged) overtimeService.invalidateCache(userId);
+  return ids.length;
 }
 
 export async function listPlaces(userId: string) {

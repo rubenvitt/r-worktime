@@ -30,6 +30,9 @@ vi.mock("@/services/timing-sync.service", () => timing);
 vi.mock("@/services/skoda-sync.service", () => ({
   runSkodaSyncs: vi.fn(async () => undefined),
 }));
+vi.mock("@/services/phone-trips.service", () => ({
+  runPhoneDetections: vi.fn(async () => undefined),
+}));
 
 import { runCalendarSyncs, runSchedulerTick } from "./scheduler";
 

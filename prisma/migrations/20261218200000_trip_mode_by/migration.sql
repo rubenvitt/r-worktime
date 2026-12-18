@@ -1,0 +1,1 @@
+ALTER TABLE "trips" ADD COLUMN "modeBy" TEXT NOT NULL DEFAULT 'auto';

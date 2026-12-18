@@ -127,11 +127,14 @@ export function useTrips(from: string, to: string) {
 
 export function useUpdateTrip() {
   return useTravelMutation(
-    (input: { id: string; purpose: "work" | "personal" | "ignore" }) =>
-      request<TripView>(
-        `/api/tracking/trips/${input.id}`,
-        json("PATCH", { purpose: input.purpose }),
-      ),
+    ({
+      id,
+      ...patch
+    }: {
+      id: string;
+      purpose?: TripView["purpose"];
+      mode?: TripView["mode"];
+    }) => request<TripView>(`/api/tracking/trips/${id}`, json("PATCH", patch)),
   );
 }
 
