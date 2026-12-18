@@ -333,9 +333,11 @@ alles unter **Einstellungen → Reisen**:
   nur Abschnitte, die seit 45 min vorbei sind) in Abschnitte: unterwegs heißt Core Motion
   „Fahrzeug“ oder über 25 km/h, Halte bis 10 min gehören dazu. Dann in fester Reihenfolge:
   **Flug** (über 250 km/h bei mindestens 100 km), **Auto** (Skoda-Fahrten werden
-  herausgeschnitten, die bucht Skoda), **Zug** (Bahnhof an Start und Ende), sonst **unklar**.
+  herausgeschnitten, die bucht Skoda), **Zug** (Bahnhof an Start und Ende, oder Halte-Muster:
+  mindestens zwei und die Mehrheit der Halte von 45 s bis 10 min unterwegs lagen an
+  Bahnhöfen, etwa wenn man am Bahnhof abgeholt wurde), sonst **unklar**.
   Bahnhöfe und Flughäfen kommen aus OpenStreetMap über die öffentliche Overpass-API; dorthin
-  gehen nur Start- und Endpunkte, auf rund 100 m gerundet. Ist Overpass nicht erreichbar,
+  gehen nur Start-, End- und höchstens sechs Haltepunkte, auf rund 100 m gerundet. Ist Overpass nicht erreichbar,
   bleibt die Reise unklar und wird beim nächsten Lauf nachgebessert. Verkehrsmittel und Zweck
   lassen sich in der Fahrtenliste korrigieren und bleiben dann so.
 - **Fahrten:** die letzten 14 Tage mit Status; Dienstreise, privat oder ignorieren per Auswahl.
@@ -347,7 +349,8 @@ von Hand nachgetragene Anreise). Der Timing-Sync lässt diese Einträge in Ruhe.
 
 Für Skripte und die spätere iPhone-App gibt es dieselben Daten per API-Token:
 `GET`/`POST /api/tracking/trips` (`{"source": "skoda" | "phone", "trips": […]}`),
-`PATCH /api/tracking/trips/:id` und `GET`/`PUT /api/tracking/travel-places`.
+`PATCH /api/tracking/trips/:id` und `GET`/`PUT /api/tracking/travel-places`. Am MCP-Server
+(`/api/mcp`) gibt es fürs Tages-Review `trips_list` und `trip_classify`.
 
 ## Urlaubsplaner
 

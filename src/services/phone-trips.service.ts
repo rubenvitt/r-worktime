@@ -31,6 +31,9 @@ export interface Lookups {
   airportNear: (lat: number, lon: number) => Promise<string | null>;
 }
 
+/** Höchstens so viele Halte je Abschnitt bei Overpass nachschlagen. */
+const MAX_STOP_LOOKUPS = 6;
+
 const defaultLookups: Lookups = { stationNear, airportNear };
 
 export interface DetectResult {
@@ -92,7 +95,24 @@ async function describe(
         lookups.stationNear(segment.endPoint.lat, segment.endPoint.lon),
       )
     : null;
-  const mode = segmentMode(segment, { skodaShare, startStation, endStation });
+  let mode = segmentMode(segment, { skodaShare, startStation, endStation });
+  if (mode === "unclear" && segment.stops.length > 0) {
+    // Halte-Muster: die längsten Halte unterwegs gegen Bahnhöfe prüfen
+    const checked = segment.stops.slice(0, MAX_STOP_LOOKUPS);
+    let stopsAtStation = 0;
+    for (const stop of checked) {
+      if (await safe(() => lookups.stationNear(stop.lat, stop.lon))) {
+        stopsAtStation++;
+      }
+    }
+    mode = segmentMode(segment, {
+      skodaShare,
+      startStation,
+      endStation,
+      stopsChecked: checked.length,
+      stopsAtStation,
+    });
+  }
   return {
     mode,
     startName: mode === "train" ? startStation : null,

@@ -54,11 +54,32 @@ const lookups = {
   airportNear: vi.fn(async () => null),
 };
 
+/** Regionalzug: je Minute ein Punkt, Halte von 3 min bei Minute 20 und 40 */
+function regionalPoints() {
+  const points = [];
+  let lat = 49;
+  for (let m = 0; m <= 60; m++) {
+    const stopping = [20, 40].some((s) => m > s && m <= s + 3);
+    if (!stopping && m > 0) lat += 0.015;
+    points.push({
+      device: "iPhone",
+      time: at(m),
+      latitude: lat,
+      longitude: 8.6,
+      accuracyM: 20,
+      speedMps: stopping || m === 0 ? 0 : 100 / 3.6,
+      kind: "location",
+    });
+  }
+  return points;
+}
+
 function setup(options: {
   skoda?: { startTime: Date; endTime: Date }[];
   existing?: unknown[];
+  points?: unknown[];
 }) {
-  db.locationPoint.findMany.mockResolvedValue(trainPoints());
+  db.locationPoint.findMany.mockResolvedValue(options.points ?? trainPoints());
   db.motionActivity.findMany.mockResolvedValue([]);
   db.trip.findMany.mockImplementation(
     async (args: { where: { source: string } }) =>
@@ -129,6 +150,24 @@ describe("detectPhoneTrips", () => {
     ]);
     expect(trips.deleteTrips).toHaveBeenCalledWith("u1", ["t2"]);
     expect(result.removed).toBe(1);
+  });
+
+  it("erkennt den Zug am Halte-Muster, auch ohne Bahnhof am Ziel", async () => {
+    setup({ points: regionalPoints() });
+    const stations = {
+      // Start (49.0) und die Halte (~49.3, ~49.6) liegen an Bahnhöfen, das Ziel nicht
+      stationNear: vi.fn(async (lat: number) =>
+        lat < 49.8 ? `Halt ${lat.toFixed(1)}` : null,
+      ),
+      airportNear: vi.fn(async () => null),
+    };
+    await detectPhoneTrips("u1", NOW, stations);
+    const [[, , inputs]] = trips.ingestTrips.mock.calls;
+    expect(inputs).toEqual([
+      expect.objectContaining({ mode: "train", startName: "Halt 49.0" }),
+    ]);
+    // Start, Ziel und zwei Halte nachgeschlagen
+    expect(stations.stationNear).toHaveBeenCalledTimes(4);
   });
 
   it("bucht unklar, wenn Overpass nicht antwortet", async () => {
