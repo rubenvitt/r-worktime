@@ -5,6 +5,7 @@ import { PageContainer } from "@/components/app/page-container";
 import { PageHeader } from "@/components/app/page-header";
 import { SettingsNav } from "@/components/app/settings-nav";
 import {
+  PhonePanel,
   PlacesPanel,
   SkodaPanel,
   TravelProjectsPanel,
@@ -26,6 +27,7 @@ export default function TravelSettingsPage() {
       />
       <div className="space-y-6">
         <SkodaPanel />
+        <PhonePanel />
         <PlacesPanel pending={pending} onPendingUsed={clearPending} />
         <TravelProjectsPanel />
         <TripsPanel onUsePlace={setPending} />

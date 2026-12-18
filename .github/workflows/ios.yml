@@ -1,0 +1,42 @@
+name: iOS-App (Reisen)
+
+# Baut die iPhone-App für den Simulator (ohne Signatur) und testet die Kernlogik.
+# Auf das Gerät kommt sie über Xcode (siehe ios/README.md).
+
+on:
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kernlogik testen
+        working-directory: ios/TravelCore
+        run: swift test
+
+      - name: Xcode-Projekt erzeugen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: App bauen (Simulator)
+        run: |
+          xcodebuild build \
+            -project RWorktimeTravel.xcodeproj \
+            -scheme RWorktimeTravel \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO

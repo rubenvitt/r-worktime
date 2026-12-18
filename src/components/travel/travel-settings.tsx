@@ -39,6 +39,7 @@ import {
   type TravelPlace,
   useConnectSkoda,
   useDisconnectSkoda,
+  useMovementDevices,
   useRunSkodaSync,
   useSaveTravelPlaces,
   useSaveTravelSettings,
@@ -237,6 +238,44 @@ export function SkodaPanel() {
             <Trash2 />
             Trennen
           </Button>
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+/* ---------------------------------------------------------------- iPhone */
+
+export function PhonePanel() {
+  const { data: devices } = useMovementDevices();
+
+  return (
+    <Panel aria-labelledby="phone-title">
+      <PanelHeader title={<span id="phone-title">iPhone</span>} />
+      <PanelBody className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          Die App „Reisen“ (Ordner <code>ios/</code> im Repo) sammelt Standort
+          und Bewegungsart. Einrichten: unter Erfassung &amp; API einen
+          API-Token anlegen und in der App mit der Server-Adresse eintragen.
+        </p>
+        {devices?.length ? (
+          <ul className="divide-y text-sm">
+            {devices.map((device) => (
+              <li
+                key={device.device}
+                className="flex items-center justify-between gap-4 py-2"
+              >
+                <span className="font-medium">{device.device}</span>
+                <span className="text-muted-foreground">
+                  {device.lastPointAt
+                    ? `zuletzt ${formatTimestamp(device.lastPointAt)}, ${device.pointsLast24h} Punkte in 24 h`
+                    : "noch keine Punkte"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState className="px-0 py-2" title="Noch kein Gerät verbunden" />
         )}
       </PanelBody>
     </Panel>

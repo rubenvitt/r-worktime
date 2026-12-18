@@ -4,7 +4,13 @@
 
 import { EntrySource, type Prisma } from "@prisma/client";
 import { z } from "zod";
-import { berlinDateKey, berlinDayStart, berlinIsoString } from "@/lib/dates";
+import { berlinWallClock } from "@/lib/absence-range";
+import {
+  berlinDateKey,
+  berlinDayStart,
+  berlinIsoString,
+  shiftDateKey,
+} from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import {
   classifyProjectPath,
@@ -460,14 +466,13 @@ export async function listTrips(
     where: {
       userId,
       startTime: {
-        gte: berlinDayStart(from),
-        lt: new Date(berlinDayStart(to).getTime() + 36 * 3_600_000),
+        gte: berlinWallClock(from, 0),
+        lt: berlinWallClock(shiftDateKey(to, 1), 0),
       },
     },
     orderBy: { startTime: "asc" },
   });
-  // Tagesgrenze in Berlin genau ziehen (Sommer- und Winterzeit)
-  return rows.filter((row) => berlinDateKey(row.startTime) <= to).map(toView);
+  return rows.map(toView);
 }
 
 /** Korrektur von Hand: Zweck oder Verkehrsmittel ändern, Eintrag neu buchen. */

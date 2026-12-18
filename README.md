@@ -325,6 +325,10 @@ alles unter **Einstellungen → Reisen**:
   Fahrt Arbeit (`not_billable`), sonst private Zeit. Titel wie „Fahrt nach Bruchsal (SEW)“ und
   „Rückfahrt von Bruchsal (SEW)“.
 - **Projekte:** Standard `Work ▸ INNOQ ▸ 🚂 Reisezeit` und `Personal`.
+- **iPhone:** Die App „Reisen“ in `ios/` (siehe `ios/README.md`) schickt Standort und
+  Bewegungsart per API-Token an `POST /api/tracking/movement` (`GET` mit `from`/`to` liefert
+  sie zurück, `GET /api/tracking/movement/devices` zeigt die Geräte). Genaues GPS läuft nur
+  unterwegs. Aus diesen Punkten entstehen später Zug- und Flugreisen.
 - **Fahrten:** die letzten 14 Tage mit Status; Dienstreise, privat oder ignorieren per Auswahl.
   Eine Korrektur bucht den Eintrag neu und überlebt jeden neuen Abruf.
 

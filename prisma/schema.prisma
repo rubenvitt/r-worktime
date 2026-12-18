@@ -47,6 +47,8 @@ model User {
   trips         Trip[]
   travelPlaces  TravelPlace[]
   skodaIntegration SkodaIntegration?
+  locationPoints LocationPoint[]
+  motionActivities MotionActivity[]
   oauthCodes    OAuthCode[]
   oauthTokens   OAuthToken[]
 
@@ -723,4 +725,42 @@ model SkodaIntegration {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("skoda_integrations")
+}
+
+// Reise-Tracking (RWT-14): Rohpunkte der iPhone-App. Grundlage für die Erkennung von
+// Fahrten (RWT-15) und die Karte in der App (RWT-16). Bleiben auf dem eigenen Server.
+model LocationPoint {
+  userId    String
+  device    String   // Geräte-ID der App
+  time      DateTime
+  latitude  Float
+  longitude Float
+  accuracyM Float?   // horizontale Genauigkeit in Metern
+  speedMps  Float?   // Tempo in m/s (negativ = unbekannt, gespeichert als null)
+  courseDeg Float?
+  altitudeM Float?
+  kind      String   @default("location") // location | visit_arrival | visit_departure
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, device, time, kind])
+  @@index([userId, time])
+  @@map("location_points")
+}
+
+// Bewegungsart aus Core Motion (Gehen, Rad, Fahrzeug …), je Wechsel ein Eintrag.
+model MotionActivity {
+  userId     String
+  device     String
+  startTime  DateTime
+  activity   String   // stationary | walking | running | cycling | automotive | unknown
+  confidence Int      // 0 niedrig, 1 mittel, 2 hoch
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, device, startTime])
+  @@index([userId, startTime])
+  @@map("motion_activities")
 }
