@@ -44,6 +44,9 @@ model User {
   gitEvents     GitEvent[]
   gitCollector  GitCollector?
   journalEntries JournalEntry[]
+  trips         Trip[]
+  travelPlaces  TravelPlace[]
+  skodaIntegration SkodaIntegration?
   oauthCodes    OAuthCode[]
   oauthTokens   OAuthToken[]
 
@@ -60,6 +63,8 @@ model UserSettings {
   annualVacationDays Decimal  @default(30) @db.Decimal(4, 1) // Jahresurlaubsanspruch in Tagen
   workProjectRoots   String[] @default(["Work"]) // Projektwurzeln der Arbeitszeit; alles andere ist privat
   agentContext       String   @default("") // Regeln fürs Erfassen für KI-Assistenten (Markdown), MCP context_read/context_write
+  travelWorkProjectPath     String @default("Work ▸ INNOQ ▸ 🚂 Reisezeit") // Reise-Tracking: Projekt für Dienstreisen
+  travelPersonalProjectPath String @default("Personal") // Reise-Tracking: Projekt für private Fahrten
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -614,6 +619,7 @@ enum EntrySource {
   HOLIDAY      // Feiertagsimport
   ADJUSTMENT   // Anfangs-Überstunden-Saldo
   TIMEWARP     // Vom Timewarp-Abgleich angelegt
+  TRAVEL       // Vom Reise-Tracking aus einer erkannten Fahrt gebucht
 }
 
 enum AbsenceSource {
@@ -643,4 +649,78 @@ enum ImportStatus {
   SUCCESS
   PARTIAL
   FAILED
+}
+// Reise-Tracking (RWT-12): eine erkannte Fahrt, zuerst aus dem Skoda (myskoda),
+// später aus den Bewegungsdaten des iPhones. Wird automatisch als Reisezeit gebucht.
+model Trip {
+  id          String   @id @default(cuid())
+  userId      String
+  source      String   // skoda | phone
+  externalId  String   // stabile ID der Quelle (Skoda: Trip-ID)
+  vehicle     String?  // Anzeigename des Fahrzeugs
+  mode        String   @default("car") // car | train | flight | unclear
+  startTime   DateTime
+  endTime     DateTime
+  distanceKm  Decimal? @db.Decimal(8, 1)
+  startName   String?
+  endName     String?
+  startLat    Float?
+  startLon    Float?
+  endLat      Float?
+  endLon      Float?
+  // Einordnung: auto (Regeln) oder manual (Korrektur, bleibt bei neuem Abruf)
+  purpose     String   // work | personal | ignore
+  purposeBy   String   @default("auto") // auto | manual
+  // Buchung: booked, overlap (es gab schon einen Eintrag), ignored, short
+  status      String
+  entryId     String?  // gebuchter Eintrag in time_entries bzw. personal_entries
+  entryKind   String?  // work | personal
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source, externalId])
+  @@index([userId, startTime])
+  @@map("trips")
+}
+
+// Bekannte Orte fürs Reise-Tracking: Zuhause und Arbeitsorte (Kunde, Büro).
+// Eine Fahrt mit Start oder Ziel an einem Arbeitsort ist eine Dienstreise.
+model TravelPlace {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String   // z. B. "Bruchsal (SEW)"
+  kind      String   // home | work
+  latitude  Float
+  longitude Float
+  radiusM   Int      @default(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("travel_places")
+}
+
+// Skoda-Verbindung fürs Reise-Tracking. Das Passwort wird nie gespeichert, nur der
+// Refresh-Token (AES-256-GCM wie beim Timing-Token); er wird bei jedem Abruf erneuert.
+model SkodaIntegration {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  email           String
+  refreshTokenEnc String?   // v1:<iv>:<tag>:<ciphertext>; null = neu anmelden
+  vehicles        Json?     // [{ vin, name }] beim letzten Abruf
+  syncEnabled     Boolean   @default(true)
+  lastSyncAt      DateTime?
+  lastSyncStatus  String?   // success | error
+  lastSyncError   String?
+  lastSyncStats   Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("skoda_integrations")
 }

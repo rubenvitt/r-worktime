@@ -31,7 +31,8 @@ export type EntrySourceKey =
   | "BULK_FILL"
   | "HOLIDAY"
   | "ADJUSTMENT"
-  | "TIMEWARP";
+  | "TIMEWARP"
+  | "TRAVEL";
 
 export const ENTRY_SOURCE_LABEL: Record<EntrySourceKey, string> = {
   TIMING_SYNC: "Timing",
@@ -41,6 +42,7 @@ export const ENTRY_SOURCE_LABEL: Record<EntrySourceKey, string> = {
   HOLIDAY: "Feiertag",
   ADJUSTMENT: "Anfangs-Saldo",
   TIMEWARP: "Timewarp",
+  TRAVEL: "Reise-Tracking",
 };
 
 /** Bekannte Status deutsch (z. B. billable/unbilled „Offen“), leer „—“, sonst Rohwert */
