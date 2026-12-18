@@ -134,3 +134,17 @@ export function useUpdateTrip() {
       ),
   );
 }
+
+export interface MovementDevice {
+  device: string;
+  lastPointAt: string | null;
+  pointsLast24h: number;
+}
+
+export function useMovementDevices() {
+  return useQuery({
+    queryKey: [...TRAVEL_KEY, "devices"],
+    queryFn: () => request<MovementDevice[]>("/api/tracking/movement/devices"),
+    refetchInterval: 60_000,
+  });
+}

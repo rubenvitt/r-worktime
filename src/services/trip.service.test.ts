@@ -285,3 +285,19 @@ describe("updateTrip", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe("listTrips", () => {
+  it("nimmt den ganzen Berliner Tag, auch die Stunde nach Mitternacht", async () => {
+    const { listTrips } = await import("./trip.service");
+    await listTrips("u1", "2026-12-16", "2026-12-16");
+    const [[args]] = db.trip.findMany.mock.calls as unknown as [
+      [{ where: { startTime: { gte: Date; lt: Date } } }],
+    ];
+    expect(args.where.startTime.gte.toISOString()).toBe(
+      "2026-12-15T23:00:00.000Z",
+    );
+    expect(args.where.startTime.lt.toISOString()).toBe(
+      "2026-12-16T23:00:00.000Z",
+    );
+  });
+});
