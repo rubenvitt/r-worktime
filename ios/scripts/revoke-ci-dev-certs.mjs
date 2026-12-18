@@ -22,9 +22,17 @@ function token() {
   const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const head = b64({ alg: "ES256", kid: ASC_KEY_ID, typ: "JWT" });
-  const body = b64({ iss: ASC_ISSUER_ID, iat: now, exp: now + 600, aud: "appstoreconnect-v1" });
+  const body = b64({
+    iss: ASC_ISSUER_ID,
+    iat: now,
+    exp: now + 600,
+    aud: "appstoreconnect-v1",
+  });
   const key = createPrivateKey(readFileSync(ASC_KEY_PATH));
-  const sig = sign("sha256", Buffer.from(`${head}.${body}`), { key, dsaEncoding: "ieee-p1363" });
+  const sig = sign("sha256", Buffer.from(`${head}.${body}`), {
+    key,
+    dsaEncoding: "ieee-p1363",
+  });
   return `${head}.${body}.${sig.toString("base64url")}`;
 }
 
@@ -34,7 +42,9 @@ async function call(method, path) {
     headers: { Authorization: `Bearer ${token()}` },
   });
   if (!res.ok && res.status !== 404) {
-    throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`);
+    throw new Error(
+      `${method} ${path}: HTTP ${res.status} ${await res.text()}`,
+    );
   }
   return res.status === 204 ? null : res.json().catch(() => null);
 }
@@ -52,7 +62,9 @@ const ours = found.filter((c) => {
   return `${name} ${displayName}`.toLowerCase().includes(MARKER);
 });
 
-console.log(`${found.length} development certificates, ${ours.length} created by CI`);
+console.log(
+  `${found.length} development certificates, ${ours.length} created by CI`,
+);
 for (const cert of ours) {
   await call("DELETE", `/certificates/${cert.id}`);
   const { name, serialNumber, expirationDate } = cert.attributes;
