@@ -20,27 +20,27 @@ Jeder Merge nach `main`, der `ios/` ändert, baut die App, signiert sie und läd
 hoch (`.github/workflows/ios.yml`, Job `testflight`). Die Build-Nummer ist die Laufnummer.
 Fehlen Secrets, läuft nur der Simulator-Build und der Lauf zeigt einen Hinweis.
 
-Einmalig einrichten:
+Signiert wird automatisch: Xcode holt sich Verteilungszertifikat (Cloud) und Profil über den
+App-Store-Connect-API-Schlüssel. Einmalig einrichten:
 
-1. developer.apple.com → Identifiers: App-ID `dev.rubeen.worktime.travel` registrieren.
-2. App Store Connect → Apps → Neue App mit dieser Bundle-ID (Name z. B. „R-Worktime Reisen“).
-3. Profiles: Provisioning-Profil **App Store Connect** für die App-ID, mit dem vorhandenen
-   Zertifikat **Apple Distribution** (dasselbe wie bei PR Radar geht).
+1. developer.apple.com → Identifiers: App-ID `dev.rubeen.worktime.travel` (Team `H95J852PKP`).
+2. App Store Connect → Apps → Neue App mit dieser Bundle-ID („R-Worktime Reisen“).
+3. App Store Connect → Benutzer und Zugriff → Integrationen → Team-Schlüssel mit Rolle **Admin**
+   (nur Admin darf Cloud-Zertifikate anlegen).
 4. GitHub → Settings → Secrets and variables → Actions in `r-worktime`:
 
 | Secret | Inhalt |
 |---|---|
-| `IOS_DISTRIBUTION_P12` | `base64 -i AppleDistribution.p12 \| pbcopy` |
-| `IOS_DISTRIBUTION_PASSWORD` | Passwort des `.p12` |
-| `IOS_PROVISIONING_PROFILE` | `base64 -i Reisen_App_Store.mobileprovision \| pbcopy` |
-| `ASC_KEY_ID` | Key-ID eines App-Store-Connect-API-Keys (Rolle App Manager) |
-| `ASC_ISSUER_ID` | Issuer-ID aus App Store Connect → Integrationen |
-| `ASC_KEY_P8` | Inhalt der `.p8`-Datei (Klartext) |
+| `ASC_KEY_ID` | Key-ID des Schlüssels |
+| `ASC_ISSUER_ID` | Issuer-ID von der Integrationen-Seite |
+| `ASC_KEY_P8` | Inhalt der `.p8`-Datei (Klartext, gibt es nur einmal zum Download) |
 
 Danach den Workflow unter *Actions → iOS-App (Reisen) → Run workflow* auf `main` starten oder den
 nächsten Merge abwarten. Nach Apples Verarbeitung (10–30 min) in TestFlight installieren.
 
-Zertifikat und Profil laufen nach einem Jahr ab. Ein neues SDK verlangt Apple über
+Zertifikat und Profil erneuert Xcode selbst. Dabei legt `xcodebuild` bei jedem Lauf ein neues
+Entwicklungszertifikat an („Created via API“). `scripts/revoke-ci-dev-certs.mjs` widerruft diese vor
+und nach jedem Upload wieder; Zertifikate aus Xcode auf dem Mac bleiben unberührt. Ein neues SDK verlangt Apple über
 `runs-on: xcode-NN` und `XCODE_MAJOR` im Workflow.
 
 ## Lokal über Xcode
