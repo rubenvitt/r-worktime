@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/settings/tracking", label: "Erfassung & API" },
   { href: "/settings/timing", label: "Timing-Sync" },
   { href: "/settings/calendar", label: "Kalender" },
+  { href: "/settings/travel", label: "Reisen" },
   { href: "/upload", label: "Datei-Import" },
 ] as const;
 

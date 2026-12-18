@@ -46,6 +46,7 @@ model User {
   journalEntries JournalEntry[]
   trips         Trip[]
   travelPlaces  TravelPlace[]
+  skodaIntegration SkodaIntegration?
   oauthCodes    OAuthCode[]
   oauthTokens   OAuthToken[]
 
@@ -701,4 +702,25 @@ model TravelPlace {
 
   @@index([userId])
   @@map("travel_places")
+}
+
+// Skoda-Verbindung fürs Reise-Tracking. Das Passwort wird nie gespeichert, nur der
+// Refresh-Token (AES-256-GCM wie beim Timing-Token); er wird bei jedem Abruf erneuert.
+model SkodaIntegration {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  email           String
+  refreshTokenEnc String?   // v1:<iv>:<tag>:<ciphertext>; null = neu anmelden
+  vehicles        Json?     // [{ vin, name }] beim letzten Abruf
+  syncEnabled     Boolean   @default(true)
+  lastSyncAt      DateTime?
+  lastSyncStatus  String?   // success | error
+  lastSyncError   String?
+  lastSyncStats   Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("skoda_integrations")
 }

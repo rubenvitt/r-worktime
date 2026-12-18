@@ -27,6 +27,9 @@ const { prismaMock, calendar, timing } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/services/calendar-sync.service", () => calendar);
 vi.mock("@/services/timing-sync.service", () => timing);
+vi.mock("@/services/skoda-sync.service", () => ({
+  runSkodaSyncs: vi.fn(async () => undefined),
+}));
 
 import { runCalendarSyncs, runSchedulerTick } from "./scheduler";
 

@@ -311,26 +311,30 @@ Kontext. Den Vorschlag rechnet erst der Button, nie im Voraus.
 
 ### Reise-Tracking
 
-Erkannte Fahrten werden ohne Knopfdruck als Reisezeit gebucht (Epic RWT-12). Erste Quelle ist
-der Skoda: [`skoda-sync/`](skoda-sync/README.md) holt die Fahrten über
-[myskoda](https://github.com/skodaconnect/myskoda) ab und schickt sie an
-`POST /api/tracking/trips` (`{"source": "skoda", "trips": […]}`, höchstens 500 je Stapel,
-gleiche `externalId` überschreibt).
+Erkannte Fahrten werden ohne Knopfdruck als Reisezeit gebucht (Epic RWT-12). Eingerichtet wird
+alles unter **Einstellungen → Reisen**:
 
-- **Dienstreise oder privat:** Liegt Start oder Ziel an einem Arbeitsort oder ist der Tag als
-  Reisetag markiert, wird die Fahrt Arbeit unter `Work ▸ INNOQ ▸ 🚂 Reisezeit`
-  (`not_billable`), sonst private Zeit unter `Personal`. Beide Pfade stehen in den
-  Nutzereinstellungen (`travelWorkProjectPath`, `travelPersonalProjectPath`).
-- **Orte:** `GET` / `PUT /api/tracking/travel-places` (`{"places": [{"name": "Bruchsal (SEW)",
-  "kind": "work", "latitude": 49.12, "longitude": 8.60, "radiusM": 1000}]}`; `kind` ist `home`
-  oder `work`). Titel wie „Fahrt nach Bruchsal (SEW)“ und „Rückfahrt von Bruchsal (SEW)“.
-- **Buchung:** Beginn und Ende auf 5 Minuten nach außen gerundet, Quelle `TRAVEL`. Nicht
-  gebucht werden Fahrten unter 5 Minuten und Fahrten, die schon zur Hälfte von anderen
-  Einträgen gedeckt sind (etwa eine von Hand nachgetragene Anreise). Der Timing-Sync lässt
-  diese Einträge in Ruhe.
-- **Korrektur:** `PATCH /api/tracking/trips/:id` mit `purpose` (`work`, `personal`, `ignore`)
-  oder `mode` (`car`, `train`, `flight`, `unclear`) bucht den Eintrag neu; eine Korrektur von
-  Hand überlebt jeden neuen Abruf. Auflisten: `GET /api/tracking/trips?from=&to=`.
+- **Skoda:** Mit E-Mail und Passwort der MySkoda-App verbinden. Das Passwort geht nur einmal an
+  Skoda; gespeichert wird der Refresh-Token, verschlüsselt mit `TIMING_TOKEN_ENCRYPTION_KEY`.
+  Der Scheduler holt alle 30 Minuten die Fahrten der letzten 7 Tage (bekannte Fahrten bleiben
+  unverändert). Der Client in `src/lib/skoda/` ist nach
+  [myskoda](https://github.com/skodaconnect/myskoda) 2.17.3 nachgebaut; ändert Skoda die
+  Anmeldung, zuerst dort nachsehen.
+- **Orte:** Zuhause und Arbeitsorte mit Radius, am einfachsten aus einer Fahrt übernommen.
+  Liegt Start oder Ziel an einem Arbeitsort oder ist der Tag als Reisetag markiert, wird die
+  Fahrt Arbeit (`not_billable`), sonst private Zeit. Titel wie „Fahrt nach Bruchsal (SEW)“ und
+  „Rückfahrt von Bruchsal (SEW)“.
+- **Projekte:** Standard `Work ▸ INNOQ ▸ 🚂 Reisezeit` und `Personal`.
+- **Fahrten:** die letzten 14 Tage mit Status; Dienstreise, privat oder ignorieren per Auswahl.
+  Eine Korrektur bucht den Eintrag neu und überlebt jeden neuen Abruf.
+
+Gebucht wird auf 5 Minuten nach außen gerundet, Quelle `TRAVEL`. Nicht gebucht werden Fahrten
+unter 5 Minuten und Fahrten, die schon zur Hälfte von anderen Einträgen gedeckt sind (etwa eine
+von Hand nachgetragene Anreise). Der Timing-Sync lässt diese Einträge in Ruhe.
+
+Für Skripte und die spätere iPhone-App gibt es dieselben Daten per API-Token:
+`GET`/`POST /api/tracking/trips` (`{"source": "skoda" | "phone", "trips": […]}`),
+`PATCH /api/tracking/trips/:id` und `GET`/`PUT /api/tracking/travel-places`.
 
 ## Urlaubsplaner
 

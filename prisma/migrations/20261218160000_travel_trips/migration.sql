@@ -48,6 +48,27 @@ CREATE TABLE "travel_places" (
     CONSTRAINT "travel_places_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "skoda_integrations" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "refreshTokenEnc" TEXT,
+    "vehicles" JSONB,
+    "syncEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "lastSyncAt" TIMESTAMP(3),
+    "lastSyncStatus" TEXT,
+    "lastSyncError" TEXT,
+    "lastSyncStats" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "skoda_integrations_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "skoda_integrations_userId_key" ON "skoda_integrations"("userId");
+
 -- CreateIndex
 CREATE INDEX "trips_userId_startTime_idx" ON "trips"("userId", "startTime");
 
@@ -62,3 +83,6 @@ ALTER TABLE "trips" ADD CONSTRAINT "trips_userId_fkey" FOREIGN KEY ("userId") RE
 
 -- AddForeignKey
 ALTER TABLE "travel_places" ADD CONSTRAINT "travel_places_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "skoda_integrations" ADD CONSTRAINT "skoda_integrations_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;

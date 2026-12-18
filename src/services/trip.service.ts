@@ -522,3 +522,33 @@ export async function replacePlaces(
   ]);
   return listPlaces(userId);
 }
+
+export const travelSettingsSchema = z.object({
+  workProjectPath: z.string().trim().min(1).max(500),
+  personalProjectPath: z.string().trim().min(1).max(500),
+});
+
+export async function getTravelSettings(userId: string) {
+  const paths = await loadPaths(prisma, userId);
+  return {
+    workProjectPath: paths.work,
+    personalProjectPath: paths.personal,
+  };
+}
+
+/** Gilt für künftige Buchungen; gebuchte Fahrten behalten ihr Projekt. */
+export async function updateTravelSettings(
+  userId: string,
+  input: z.infer<typeof travelSettingsSchema>,
+) {
+  const data = {
+    travelWorkProjectPath: input.workProjectPath,
+    travelPersonalProjectPath: input.personalProjectPath,
+  };
+  await prisma.userSettings.upsert({
+    where: { userId },
+    create: { userId, ...data },
+    update: data,
+  });
+  return getTravelSettings(userId);
+}

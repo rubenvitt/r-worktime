@@ -12,6 +12,7 @@ import {
   isCalendarSyncRunning,
   syncCalendarForUser,
 } from "@/services/calendar-sync.service";
+import { runSkodaSyncs } from "@/services/skoda-sync.service";
 import {
   isSyncRunning,
   SyncInProgressError,
@@ -48,6 +49,17 @@ export async function runSchedulerTick(now = new Date()): Promise<void> {
           markSpanFailed(span, error);
           console.error(
             `[calendar-sync] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
+          );
+        }
+      });
+      // Reise-Tracking: Skoda-Fahrten abholen (eigene Fälligkeit, 30 min)
+      await withSpan("skoda-sync", async (span) => {
+        try {
+          await runSkodaSyncs(now);
+        } catch (error) {
+          markSpanFailed(span, error);
+          console.error(
+            `[skoda-sync] Tick fehlgeschlagen: ${error instanceof Error ? error.name : "unbekannter Fehler"}`,
           );
         }
       });

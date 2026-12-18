@@ -22,6 +22,11 @@ const SECTIONS = [
     href: "/settings/calendar",
   },
   {
+    title: "Reisen",
+    description: "Skoda verbinden, Orte, Fahrten als Reisezeit",
+    href: "/settings/travel",
+  },
+  {
     title: "Datei-Import",
     description: "Fallback für Timing-Exporte",
     href: "/upload",
