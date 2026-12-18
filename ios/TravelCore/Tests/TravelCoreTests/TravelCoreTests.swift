@@ -106,3 +106,52 @@ final class TrackingPolicyTests: XCTestCase {
         XCTAssertTrue(policy.observe(activity: MotionSample(startTime: Date(), activity: .automotive, confidence: 1)))
     }
 }
+
+final class TripTests: XCTestCase {
+    let json = """
+    {"success":true,"data":[{"id":"t1","source":"phone","vehicle":null,"mode":"train",
+    "start":"2026-12-16T08:00:00+01:00","end":"2026-12-16T09:00:00+01:00","minutes":60,
+    "distanceKm":120.1,"startName":"Bruchsal","endName":"Hauptstraße 3, 30880 Laatzen",
+    "startPoint":{"lat":49,"lon":8.6},"endPoint":null,"purpose":"work","purposeBy":"auto",
+    "modeBy":"auto","status":"booked","entryId":"e1","entryKind":"work",
+    "booking":{"projectPath":"Work","start":"2026-12-16T08:00:00+01:00","end":"2026-12-16T09:00:00+01:00"}}]}
+    """
+
+    func testDecodesTripView() throws {
+        let envelope = try APIDates.decoder.decode(Envelope<[Trip]>.self, from: Data(json.utf8))
+        let trip = try XCTUnwrap(envelope.data?.first)
+        XCTAssertEqual(trip.mode, .train)
+        XCTAssertEqual(trip.route, "Bruchsal → Laatzen")
+        XCTAssertEqual(trip.start, ISO8601DateFormatter().date(from: "2026-12-16T07:00:00Z"))
+        XCTAssertEqual(trip.booking?.projectPath, "Work")
+    }
+
+    func testDecodesMillisecondDates() throws {
+        let body = #"{"points":[{"device":"iPhone","time":"2026-12-16T07:00:00.000Z","latitude":49,"longitude":8.6,"accuracyM":5,"speedMps":null,"courseDeg":null,"altitudeM":null,"kind":"location"}],"activities":[],"truncated":false}"#
+        let movement = try APIDates.decoder.decode(Movement.self, from: Data(body.utf8))
+        XCTAssertEqual(movement.points.count, 1)
+    }
+
+    func testStopsInRoute() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        func p(_ minute: Double, _ lat: Double, _ speed: Double) -> MovementPoint {
+            MovementPoint(time: t0.addingTimeInterval(minute * 60), latitude: lat, longitude: 8.6, speedMps: speed)
+        }
+        let route = [p(0, 49, 0), p(5, 49.05, 30), p(10, 49.1, 0), p(14, 49.1001, 0), p(18, 49.1, 0.5),
+                     p(22, 49.15, 30), p(30, 49.2, 0)]
+        let found = stops(in: route)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.minutes, 8)
+    }
+
+    func testTotalsIgnoreIgnoredTrips() throws {
+        var trips = try XCTUnwrap(APIDates.decoder.decode(Envelope<[Trip]>.self, from: Data(json.utf8)).data)
+        var ignored = trips[0]
+        ignored.purpose = .ignore
+        trips.append(ignored)
+        let totals = TripTotals(trips)
+        XCTAssertEqual(totals.count, 1)
+        XCTAssertEqual(totals.kmByMode[.train], 120.1)
+        XCTAssertEqual(totals.durationText, "1:00 h")
+    }
+}

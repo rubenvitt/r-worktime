@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-struct ContentView: View {
+struct RecordingView: View {
     @Bindable var recorder: Recorder
     @State private var showSettings = !Settings.isConfigured
 
@@ -33,7 +33,7 @@ struct ContentView: View {
                 }
                 .id(recorder.revision)
             }
-            .navigationTitle("Reisen")
+            .navigationTitle("Aufzeichnung")
             .toolbar {
                 Button {
                     showSettings = true
