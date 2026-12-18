@@ -1,7 +1,7 @@
 name: iOS-App (Reisen)
 
-# Baut die iPhone-App für den Simulator (ohne Signatur) und testet die Kernlogik.
-# Auf das Gerät kommt sie über Xcode (siehe ios/README.md).
+# PR: Kernlogik testen, App für den Simulator bauen (ohne Signatur).
+# main: zusätzlich archivieren, signieren und zu TestFlight hochladen (Secrets: ios/README.md).
 
 on:
   pull_request:
@@ -14,14 +14,29 @@ on:
 permissions:
   contents: read
 
+env:
+  # App Store Connect nimmt nur Builds mit aktuellem SDK (ab April 2027 iOS 27).
+  XCODE_MAJOR: "27"
+
 jobs:
   build:
-    runs-on: macos-15
+    # Ein Image je Xcode-Hauptversion; beim Wechsel XCODE_MAJOR mit anheben.
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v4
+
+      - name: Xcode prüfen
+        run: |
+          xcode=$(xcodebuild -version | awk 'NR==1 {print $2}')
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Xcode $xcode, iOS-SDK $sdk"
+          if [ "${xcode%%.*}" != "$XCODE_MAJOR" ] || [ "${sdk%%.*}" -lt "$XCODE_MAJOR" ]; then
+            echo "::error::Erwartet Xcode/iOS-SDK $XCODE_MAJOR, gefunden Xcode $xcode, SDK $sdk"
+            exit 1
+          fi
 
       - name: Kernlogik testen
         working-directory: ios/TravelCore
@@ -40,3 +55,136 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO
+
+  testflight:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      BUNDLE_ID: dev.rubeen.worktime.travel
+      HAS_SECRETS: ${{ secrets.IOS_DISTRIBUTION_P12 != '' && secrets.IOS_DISTRIBUTION_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Hinweis auf fehlende Secrets
+        if: env.HAS_SECRETS != 'true'
+        run: echo "::notice::Kein TestFlight-Upload, weil Secrets fehlen (siehe ios/README.md)."
+
+      - name: Xcode-Projekt erzeugen
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Zertifikat in temporären Schlüsselbund
+        if: env.HAS_SECRETS == 'true'
+        env:
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$IOS_DISTRIBUTION_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$IOS_DISTRIBUTION_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          if ! security find-identity -v -p codesigning "$keychain" | grep -q '"Apple Distribution'; then
+            echo "::error::Im P12 steckt kein Zertifikat vom Typ Apple Distribution"
+            exit 1
+          fi
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Provisioning-Profil installieren
+        if: env.HAS_SECRETS == 'true'
+        env:
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+          plist="$RUNNER_TEMP/profile.plist"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
+          uuid=$(read_key UUID)
+          name=$(read_key Name)
+          team=$(read_key TeamIdentifier:0)
+          app_id=$(read_key Entitlements:application-identifier)
+          if [ "$app_id" != "${app_id%%.*}.$BUNDLE_ID" ]; then
+            echo "::error::Profil '$name' gilt für $app_id, nicht für $BUNDLE_ID"
+            exit 1
+          fi
+          if read_key ProvisionedDevices >/dev/null 2>&1; then
+            echo "::error::Profil '$name' ist ein Ad-hoc- oder Entwicklungsprofil, gebraucht wird App Store Connect"
+            exit 1
+          fi
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          echo "TEAM_ID=$team" >> "$GITHUB_ENV"
+          echo "PROFILE_NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Archivieren
+        if: env.HAS_SECRETS == 'true'
+        run: |
+          # Build-Nummer = Laufnummer: steigt mit jedem Upload, ohne Commit.
+          xcodebuild archive \
+            -project RWorktimeTravel.xcodeproj \
+            -scheme RWorktimeTravel \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Reisen.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            CI_PROVISIONING_PROFILE="$PROFILE_NAME" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+
+      - name: Exportieren und zu TestFlight hochladen
+        if: env.HAS_SECRETS == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          python3 - "$options" <<'PY'
+          import os, plistlib, sys
+          options = {
+              "method": "app-store-connect",
+              "destination": "upload",
+              "teamID": os.environ["TEAM_ID"],
+              "signingStyle": "manual",
+              "signingCertificate": "Apple Distribution",
+              "provisioningProfiles": {os.environ["BUNDLE_ID"]: os.environ["PROFILE_NAME"]},
+              "uploadSymbols": True,
+              "manageAppVersionAndBuildNumber": False,
+          }
+          with open(sys.argv[1], "wb") as f:
+              plistlib.dump(options, f)
+          PY
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Reisen.xcarchive" \
+            -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "### Reisen ($GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT) zu TestFlight hochgeladen" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Aufräumen
+        if: always()
+        run: |
+          [ -n "${KEYCHAIN:-}" ] && security delete-keychain "$KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/profile.mobileprovision"
