@@ -1,0 +1,2 @@
+myskoda==2.17.3
+aiohttp>=3.11

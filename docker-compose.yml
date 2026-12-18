@@ -54,6 +54,25 @@ services:
     networks:
       - app-network
 
+  # Reise-Tracking: Skoda-Fahrten abholen (optional, docker compose --profile skoda up -d)
+  skoda-sync:
+    build:
+      context: ./skoda-sync
+    profiles: ["skoda"]
+    environment:
+      - SKODA_EMAIL=${SKODA_EMAIL:-}
+      - SKODA_PASSWORD=${SKODA_PASSWORD:-}
+      - WORKTIME_URL=http://app:3000
+      - WORKTIME_TOKEN=${SKODA_SYNC_WORKTIME_TOKEN:-}
+      - SYNC_DAYS=${SKODA_SYNC_DAYS:-7}
+      - SYNC_INTERVAL_MINUTES=${SKODA_SYNC_INTERVAL_MINUTES:-30}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - app-network
+
 volumes:
   postgres_data:
 

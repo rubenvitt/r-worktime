@@ -18,6 +18,7 @@ export enum EntrySource {
   HOLIDAY = "HOLIDAY",
   ADJUSTMENT = "ADJUSTMENT",
   TIMEWARP = "TIMEWARP",
+  TRAVEL = "TRAVEL",
 }
 
 export interface TimeEntry {

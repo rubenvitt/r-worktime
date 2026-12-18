@@ -309,6 +309,29 @@ die Einträge des Tags ersetzt. Bei uns schickt das Vault Cockpit jede geändert
 „Erfassen“ zeigt die Sessions beim passenden Block, und der KI-Vorschlag nimmt sie als
 Kontext. Den Vorschlag rechnet erst der Button, nie im Voraus.
 
+### Reise-Tracking
+
+Erkannte Fahrten werden ohne Knopfdruck als Reisezeit gebucht (Epic RWT-12). Erste Quelle ist
+der Skoda: [`skoda-sync/`](skoda-sync/README.md) holt die Fahrten über
+[myskoda](https://github.com/skodaconnect/myskoda) ab und schickt sie an
+`POST /api/tracking/trips` (`{"source": "skoda", "trips": […]}`, höchstens 500 je Stapel,
+gleiche `externalId` überschreibt).
+
+- **Dienstreise oder privat:** Liegt Start oder Ziel an einem Arbeitsort oder ist der Tag als
+  Reisetag markiert, wird die Fahrt Arbeit unter `Work ▸ INNOQ ▸ 🚂 Reisezeit`
+  (`not_billable`), sonst private Zeit unter `Personal`. Beide Pfade stehen in den
+  Nutzereinstellungen (`travelWorkProjectPath`, `travelPersonalProjectPath`).
+- **Orte:** `GET` / `PUT /api/tracking/travel-places` (`{"places": [{"name": "Bruchsal (SEW)",
+  "kind": "work", "latitude": 49.12, "longitude": 8.60, "radiusM": 1000}]}`; `kind` ist `home`
+  oder `work`). Titel wie „Fahrt nach Bruchsal (SEW)“ und „Rückfahrt von Bruchsal (SEW)“.
+- **Buchung:** Beginn und Ende auf 5 Minuten nach außen gerundet, Quelle `TRAVEL`. Nicht
+  gebucht werden Fahrten unter 5 Minuten und Fahrten, die schon zur Hälfte von anderen
+  Einträgen gedeckt sind (etwa eine von Hand nachgetragene Anreise). Der Timing-Sync lässt
+  diese Einträge in Ruhe.
+- **Korrektur:** `PATCH /api/tracking/trips/:id` mit `purpose` (`work`, `personal`, `ignore`)
+  oder `mode` (`car`, `train`, `flight`, `unclear`) bucht den Eintrag neu; eine Korrektur von
+  Hand überlebt jeden neuen Abruf. Auflisten: `GET /api/tracking/trips?from=&to=`.
+
 ## Urlaubsplaner
 
 Unter **Urlaubsplaner** (`/vacation`, Tastenkürzel `g l`) planst du Urlaub für das laufende
