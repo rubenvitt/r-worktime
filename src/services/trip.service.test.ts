@@ -46,6 +46,7 @@ import { overtimeService } from "@/services/overtime.service";
 import {
   deleteTrips,
   ingestTrips,
+  mergeSkodaDuplicates,
   tripBatchSchema,
   tripPatchSchema,
   updateTrip,
@@ -242,6 +243,106 @@ describe("ingestTrips", () => {
     });
     expect(db.personalEntry.create).toHaveBeenCalled();
     expect(db.timeEntry.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Skoda-Fahrten mit wechselnder ID", () => {
+  it("erkennt dieselbe Fahrt am Beginn und aktualisiert sie statt sie neu anzulegen", async () => {
+    const existing = {
+      id: "trip1",
+      ...input,
+      externalId: "alte-id",
+      startTime: new Date(input.startTime),
+      endTime: new Date("2026-12-16T18:00:00+01:00"),
+      distanceKm: 120,
+      purpose: "personal",
+      purposeBy: "auto",
+      modeBy: "auto",
+      entryId: "pers0",
+      entryKind: "personal",
+    };
+    db.trip.findFirst.mockResolvedValueOnce(existing);
+    db.trip.update.mockImplementation(async ({ data }: { data: object }) => ({
+      ...existing,
+      ...data,
+    }));
+
+    const result = await ingestTrips("u1", "skoda", [
+      { ...input, externalId: "neue-id" },
+    ]);
+
+    expect(result).toMatchObject({ created: 0, updated: 1 });
+    expect(db.trip.create).not.toHaveBeenCalled();
+    const [[args]] = db.trip.update.mock.calls;
+    expect((args as { data: Record<string, unknown> }).data).toMatchObject({
+      externalId: "neue-id",
+    });
+    expect(db.personalEntry.deleteMany).toHaveBeenCalledWith({
+      where: { id: "pers0", userId: "u1", source: "TRAVEL" },
+    });
+  });
+
+  it("Handy-Fahrten werden nicht über den Beginn zusammengeführt", async () => {
+    await ingestTrips("u1", "phone", [input]);
+    expect(db.trip.findFirst).not.toHaveBeenCalled();
+    expect(db.trip.create).toHaveBeenCalled();
+  });
+
+  it("räumt Dubletten auf: längste Fassung bleibt, Korrektur geht über", async () => {
+    const row = (id: string, end: string, extra: object = {}) => ({
+      id,
+      ...input,
+      externalId: id,
+      startTime: new Date(input.startTime),
+      endTime: new Date(end),
+      distanceKm: 1,
+      purpose: "personal",
+      purposeBy: "auto",
+      modeBy: "auto",
+      entryId: null,
+      entryKind: null,
+      updatedAt: new Date("2026-12-16T22:00:00Z"),
+      ...extra,
+    });
+    const full = row("voll", "2026-12-16T21:41:00+01:00");
+    db.trip.findMany.mockResolvedValueOnce([
+      row("teil", "2026-12-16T17:00:00+01:00", {
+        entryId: "pers0",
+        entryKind: "personal",
+        purpose: "work",
+        purposeBy: "manual",
+      }),
+      full,
+      row("kopie", "2026-12-16T21:41:00+01:00", {
+        updatedAt: new Date("2026-12-16T21:00:00Z"),
+      }),
+    ]);
+    db.trip.update.mockImplementation(async ({ data }: { data: object }) => ({
+      ...full,
+      ...data,
+    }));
+
+    const removed = await mergeSkodaDuplicates("u1");
+
+    expect(removed).toBe(2);
+    expect(db.personalEntry.deleteMany).toHaveBeenCalledWith({
+      where: { id: "pers0", userId: "u1", source: "TRAVEL" },
+    });
+    expect(db.trip.deleteMany).toHaveBeenCalledWith({
+      where: { userId: "u1", id: { in: ["kopie", "teil"] } },
+    });
+    const [[args]] = db.trip.update.mock.calls;
+    expect(args).toMatchObject({
+      where: { id: "voll" },
+      data: { purpose: "work", purposeBy: "manual" },
+    });
+    expect(db.timeEntry.create).toHaveBeenCalled();
+  });
+
+  it("ohne Dubletten passiert nichts", async () => {
+    db.trip.findMany.mockResolvedValueOnce([]);
+    expect(await mergeSkodaDuplicates("u1")).toBe(0);
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
 

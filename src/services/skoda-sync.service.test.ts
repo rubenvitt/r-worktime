@@ -20,6 +20,7 @@ const ingest = vi.hoisted(() => ({
       booked: trips.length,
     }),
   ),
+  mergeSkodaDuplicates: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));

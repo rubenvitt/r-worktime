@@ -151,3 +151,51 @@ export function mapSkodaTrips(
   }
   return trips;
 }
+
+/**
+ * Skoda vergibt bei jedem Abruf eine neue Trip-ID und meldet eine Fahrt schon, während
+ * sie noch läuft (Ende und Strecke wachsen). Dieselbe Fahrt erkennt man deshalb am
+ * Fahrzeug und am Beginn, nicht an der ID.
+ */
+export const SKODA_SAME_START_MS = 2 * 60_000;
+
+/** Fasst Skoda-Fahrten mit gleichem Fahrzeug und Beginn zu Gruppen zusammen. */
+export function groupSameSkodaTrips<
+  T extends { vehicle: string | null; startTime: Date },
+>(rows: T[]): T[][] {
+  const sorted = [...rows].sort(
+    (a, b) =>
+      (a.vehicle ?? "").localeCompare(b.vehicle ?? "") ||
+      a.startTime.getTime() - b.startTime.getTime(),
+  );
+  const groups: T[][] = [];
+  for (const row of sorted) {
+    const group = groups[groups.length - 1];
+    const first = group?.[0];
+    if (
+      first &&
+      first.vehicle === row.vehicle &&
+      row.startTime.getTime() - first.startTime.getTime() <= SKODA_SAME_START_MS
+    ) {
+      group.push(row);
+    } else {
+      groups.push([row]);
+    }
+  }
+  return groups;
+}
+
+/** Innerhalb eines Abrufs: je Fahrzeug und Beginn nur die Fassung mit dem spätesten Ende. */
+export function dedupeByStart(trips: TripInput[]): TripInput[] {
+  const rows = trips.map((trip) => ({
+    trip,
+    vehicle: trip.vehicle ?? null,
+    startTime: new Date(trip.startTime),
+  }));
+  return groupSameSkodaTrips(rows).map(
+    (group) =>
+      group.reduce((best, row) =>
+        new Date(row.trip.endTime) > new Date(best.trip.endTime) ? row : best,
+      ).trip,
+  );
+}
