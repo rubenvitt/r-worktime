@@ -13,6 +13,7 @@ interface Waypoint {
   formattedAddress?: unknown;
   arrivalTime?: unknown;
   departureTime?: unknown;
+  distanceToNextWaypointInKm?: unknown;
 }
 
 interface RawTrip {
@@ -92,42 +93,124 @@ function times(
   return [start, end];
 }
 
+/**
+ * Ab so langem Halt an einem Wegpunkt wird die Fahrt dort geteilt. Skoda fasst Fahrten
+ * mit Pause (Einkauf, Termin) oft zu einer zusammen; sonst würde die Pause als
+ * Reisezeit gebucht.
+ */
+export const SKODA_SPLIT_STOP_MIN = 10;
+
+/** Abschnitte [von, bis] (Wegpunkt-Indizes) zwischen Halten ab SKODA_SPLIT_STOP_MIN. */
+export function legsAtStops(waypoints: Waypoint[]): [number, number][] {
+  const legs: [number, number][] = [];
+  let from = 0;
+  for (let i = 1; i < waypoints.length - 1; i++) {
+    const arrival = instant(waypoints[i].arrivalTime);
+    const departure = instant(waypoints[i].departureTime);
+    if (
+      arrival &&
+      departure &&
+      departure.getTime() - arrival.getTime() >= SKODA_SPLIT_STOP_MIN * 60_000
+    ) {
+      legs.push([from, i]);
+      from = i;
+    }
+  }
+  legs.push([from, waypoints.length - 1]);
+  return legs;
+}
+
+function legDistance(waypoints: Waypoint[], from: number, to: number) {
+  let sum = 0;
+  for (let i = from; i < to; i++) {
+    const km = waypoints[i].distanceToNextWaypointInKm;
+    if (typeof km !== "number") return null;
+    sum += km;
+  }
+  return sum;
+}
+
+/** Fahrt mit Halten: je Abschnitt eine eigene Fahrt; null, wenn nicht teilbar. */
+function splitTrip(
+  trip: RawTrip,
+  waypoints: Waypoint[],
+  vehicle: string | null,
+): TripInput[] | null {
+  if (waypoints.length < 3) return null;
+  const legs = legsAtStops(waypoints);
+  if (legs.length < 2) return null;
+  const result: TripInput[] = [];
+  for (const [index, [from, to]] of legs.entries()) {
+    const start = instant(waypoints[from].departureTime);
+    const end = instant(waypoints[to].arrivalTime);
+    if (!start || !end || end <= start) return null;
+    const [startLat, startLon] = coords(waypoints[from]);
+    const [endLat, endLon] = coords(waypoints[to]);
+    result.push({
+      externalId: `${String(trip.id)}:${index + 1}`,
+      vehicle,
+      mode: "car",
+      startTime: start.toISOString(),
+      endTime: end.toISOString(),
+      distanceKm: legDistance(waypoints, from, to),
+      startName: name(
+        waypoints[from],
+        index === 0 ? trip.startLocationName : null,
+      ),
+      endName: name(
+        waypoints[to],
+        index === legs.length - 1 ? trip.endLocationName : null,
+      ),
+      startLat,
+      startLon,
+      endLat,
+      endLon,
+    });
+  }
+  return result;
+}
+
 export function mapSkodaTrip(
   day: string,
   trip: RawTrip,
   vehicle: string | null,
-): TripInput | null {
+): TripInput[] {
   if (
     (typeof trip.id !== "string" && typeof trip.id !== "number") ||
     trip.id === ""
   ) {
-    return null;
+    return [];
   }
   const waypoints = Array.isArray(trip.waypoints)
     ? (trip.waypoints.filter(
         (waypoint) => waypoint && typeof waypoint === "object",
       ) as Waypoint[])
     : [];
+  const legs = splitTrip(trip, waypoints, vehicle);
+  if (legs) return legs;
   const span = times(day, trip, waypoints);
-  if (!span) return null;
+  if (!span) return [];
   const first = waypoints[0];
   const last = waypoints[waypoints.length - 1];
   const [startLat, startLon] = coords(first);
   const [endLat, endLon] = coords(last);
-  return {
-    externalId: String(trip.id),
-    vehicle,
-    mode: "car",
-    startTime: span[0].toISOString(),
-    endTime: span[1].toISOString(),
-    distanceKm: typeof trip.mileageInKm === "number" ? trip.mileageInKm : null,
-    startName: name(first, trip.startLocationName),
-    endName: name(last, trip.endLocationName),
-    startLat,
-    startLon,
-    endLat,
-    endLon,
-  };
+  return [
+    {
+      externalId: String(trip.id),
+      vehicle,
+      mode: "car",
+      startTime: span[0].toISOString(),
+      endTime: span[1].toISOString(),
+      distanceKm:
+        typeof trip.mileageInKm === "number" ? trip.mileageInKm : null,
+      startName: name(first, trip.startLocationName),
+      endName: name(last, trip.endLocationName),
+      startLat,
+      startLon,
+      endLat,
+      endLon,
+    },
+  ];
 }
 
 /** Alle Fahrten aus der Antwort von /v1/trip-statistics/{vin}/single-trips. */
@@ -145,8 +228,7 @@ export function mapSkodaTrips(
       continue;
     }
     for (const trip of list) {
-      const mapped = mapSkodaTrip(day, trip as RawTrip, vehicle);
-      if (mapped) trips.push(mapped);
+      trips.push(...mapSkodaTrip(day, trip as RawTrip, vehicle));
     }
   }
   return trips;
