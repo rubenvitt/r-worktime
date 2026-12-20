@@ -15,9 +15,13 @@ import {
   SkodaClient,
   type SkodaVehicle,
 } from "@/lib/skoda/client";
-import { mapSkodaTrips } from "@/lib/skoda/trips";
+import { dedupeByStart, mapSkodaTrips } from "@/lib/skoda/trips";
 import { TrackingError } from "@/lib/tracking/errors";
-import { type IngestResult, ingestTrips } from "@/services/trip.service";
+import {
+  type IngestResult,
+  ingestTrips,
+  mergeSkodaDuplicates,
+} from "@/services/trip.service";
 
 /** So viele Tage holt jeder Abruf; bekannte Fahrten bleiben unverändert. */
 export const SKODA_SYNC_DAYS = 7;
@@ -204,7 +208,9 @@ export async function syncSkodaForUser(
         );
         trips.push(...mapSkodaTrips(raw, vehicle.name));
       }
-      const result = await ingestTrips(userId, "skoda", trips);
+      // Alte Dubletten (Skoda wechselt die Trip-ID bei jedem Abruf) zuerst aufräumen
+      await mergeSkodaDuplicates(userId);
+      const result = await ingestTrips(userId, "skoda", dedupeByStart(trips));
       await prisma.skodaIntegration.update({
         where: { userId },
         data: {

@@ -100,6 +100,33 @@ final class TrackingPolicyTests: XCTestCase {
         XCTAssertTrue(policy.observe(sample: sample(300 + 9 * 60, speed: 0)))
     }
 
+    func testParkingWithoutNewPointsStopsGps() {
+        var policy = TrackingPolicy()
+        policy.observe(sample: sample(0, speed: 30))
+        // Mit Distanzfilter kommt im Stand kein Punkt mehr
+        XCTAssertTrue(policy.tick(now: Date(timeIntervalSince1970: 9 * 60)))
+        XCTAssertFalse(policy.tick(now: Date(timeIntervalSince1970: 10 * 60)))
+    }
+
+    func testWalkingActivityStopsGpsViaTick() {
+        var policy = TrackingPolicy()
+        let start = Date(timeIntervalSince1970: 0)
+        policy.observe(activity: MotionSample(startTime: start, activity: .automotive, confidence: 2))
+        policy.observe(activity: MotionSample(startTime: start.addingTimeInterval(60), activity: .walking, confidence: 2))
+        XCTAssertTrue(policy.tick(now: start.addingTimeInterval(60 + 9 * 60)))
+        XCTAssertFalse(policy.tick(now: start.addingTimeInterval(60 + 10 * 60)))
+    }
+
+    func testAutomotiveWithoutPointsWaitsLonger() {
+        var policy = TrackingPolicy()
+        let start = Date(timeIntervalSince1970: 0)
+        policy.observe(activity: MotionSample(startTime: start, activity: .automotive, confidence: 2))
+        XCTAssertTrue(policy.tick(now: start.addingTimeInterval(15 * 60)))
+        XCTAssertFalse(policy.tick(now: start.addingTimeInterval(20 * 60)))
+        // Neue Fahrt schaltet wieder ein
+        XCTAssertTrue(policy.observe(activity: MotionSample(startTime: start.addingTimeInterval(30 * 60), activity: .automotive, confidence: 1)))
+    }
+
     func testAutomotiveActivityStartsGps() {
         var policy = TrackingPolicy()
         XCTAssertFalse(policy.observe(activity: MotionSample(startTime: Date(), activity: .automotive, confidence: 0)))

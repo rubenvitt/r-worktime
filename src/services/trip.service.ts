@@ -12,6 +12,7 @@ import {
   shiftDateKey,
 } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import { groupSameSkodaTrips, SKODA_SAME_START_MS } from "@/lib/skoda/trips";
 import {
   classifyProjectPath,
   hoursBetween,
@@ -420,6 +421,80 @@ async function classifyAndBook(
   return { row: updated, workChanged };
 }
 
+async function findSameSkodaTrip(db: Db, userId: string, input: TripInput) {
+  const start = new Date(input.startTime).getTime();
+  return db.trip.findFirst({
+    where: {
+      userId,
+      source: "skoda",
+      vehicle: input.vehicle ?? null,
+      startTime: {
+        gte: new Date(start - SKODA_SAME_START_MS),
+        lte: new Date(start + SKODA_SAME_START_MS),
+      },
+    },
+    orderBy: { endTime: "desc" },
+  });
+}
+
+/**
+ * Räumt doppelte Skoda-Fahrten auf (siehe SKODA_SAME_START_MS in lib/skoda/trips): Es bleibt die Fassung
+ * mit dem spätesten Ende, Korrekturen von Hand gehen auf sie über, die übrigen
+ * verschwinden samt ihrem Eintrag, und die verbleibende Fahrt wird neu gebucht.
+ */
+export async function mergeSkodaDuplicates(userId: string): Promise<number> {
+  const rows = await prisma.trip.findMany({
+    where: { userId, source: "skoda" },
+  });
+  const groups = groupSameSkodaTrips(rows).filter((group) => group.length > 1);
+  if (groups.length === 0) return 0;
+
+  const places = await loadPlaces(prisma, userId);
+  let removed = 0;
+  let workChanged = false;
+  for (const group of groups) {
+    const byEnd = [...group].sort(
+      (a, b) =>
+        b.endTime.getTime() - a.endTime.getTime() ||
+        b.updatedAt.getTime() - a.updatedAt.getTime(),
+    );
+    const keep = byEnd[0];
+    const others = byEnd.slice(1);
+    const latest = (rows: TripRow[]) =>
+      [...rows].sort(
+        (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
+      )[0];
+    const manualPurpose = latest(group.filter((r) => r.purposeBy === "manual"));
+    const manualMode = latest(group.filter((r) => r.modeBy === "manual"));
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      let changed = false;
+      for (const row of others) {
+        changed = (await removeBooking(tx, userId, row)) || changed;
+      }
+      await tx.trip.deleteMany({
+        where: { userId, id: { in: others.map((row) => row.id) } },
+      });
+      const row = await tx.trip.update({
+        where: { id: keep.id },
+        data: {
+          ...(manualPurpose && {
+            purpose: manualPurpose.purpose,
+            purposeBy: "manual",
+          }),
+          ...(manualMode && { mode: manualMode.mode, modeBy: "manual" }),
+        },
+      });
+      const booked = await classifyAndBook(tx, userId, row, places);
+      return { workChanged: changed || booked.workChanged };
+    });
+    removed += others.length;
+    workChanged ||= outcome.workChanged;
+  }
+  if (workChanged) overtimeService.invalidateCache(userId);
+  return removed;
+}
+
 export interface IngestResult {
   received: number;
   created: number;
@@ -464,28 +539,39 @@ export async function ingestTrips(
       endLat: input.endLat ?? null,
       endLon: input.endLon ?? null,
     };
-    const existing = await prisma.trip.findUnique({
-      where: {
-        userId_source_externalId: {
-          userId,
-          source,
-          externalId: input.externalId,
+    const existing =
+      (await prisma.trip.findUnique({
+        where: {
+          userId_source_externalId: {
+            userId,
+            source,
+            externalId: input.externalId,
+          },
         },
-      },
-    });
+      })) ??
+      (source === "skoda"
+        ? await findSameSkodaTrip(prisma, userId, input)
+        : null);
     // Von Hand gewähltes Verkehrsmittel bleibt
     if (existing?.modeBy === "manual") {
       input = { ...input, mode: existing.mode as TripMode };
       data.mode = input.mode;
     }
-    if (existing && sameFacts(existing, input)) {
+    if (
+      existing &&
+      existing.externalId === input.externalId &&
+      sameFacts(existing, input)
+    ) {
       result.unchanged++;
       continue;
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
       const row = existing
-        ? await tx.trip.update({ where: { id: existing.id }, data })
+        ? await tx.trip.update({
+            where: { id: existing.id },
+            data: { ...data, externalId: input.externalId },
+          })
         : await tx.trip.create({
             data: {
               ...data,

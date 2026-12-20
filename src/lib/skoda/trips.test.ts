@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapSkodaTrips } from "./trips";
+import { dedupeByStart, groupSameSkodaTrips, mapSkodaTrips } from "./trips";
 
 describe("mapSkodaTrips", () => {
   it("älteres Fahrzeug: Beginn aus Ende minus Fahrzeit", () => {
@@ -106,5 +106,56 @@ describe("mapSkodaTrips", () => {
       ),
     ).toEqual([]);
     expect(mapSkodaTrips(null, null)).toEqual([]);
+  });
+});
+
+describe("dedupeByStart", () => {
+  const base = {
+    externalId: "1",
+    vehicle: "Enyaq",
+    mode: "car" as const,
+    startTime: "2026-12-20T07:49:10Z",
+    endTime: "2026-12-20T08:13:00Z",
+    startName: null,
+    endName: null,
+  };
+
+  it("behält je Fahrzeug und Beginn nur die längste Fassung", () => {
+    const trips = [
+      base,
+      { ...base, externalId: "2", endTime: "2026-12-20T09:15:00Z" },
+      {
+        ...base,
+        externalId: "3",
+        startTime: "2026-12-20T07:50:00Z",
+        endTime: "2026-12-20T08:43:00Z",
+      },
+      {
+        ...base,
+        externalId: "4",
+        startTime: "2026-12-20T11:00:00Z",
+        endTime: "2026-12-20T11:30:00Z",
+      },
+      { ...base, externalId: "5", vehicle: "Superb" },
+    ];
+    const ids = dedupeByStart(trips)
+      .map((trip) => trip.externalId)
+      .sort();
+    expect(ids).toEqual(["2", "4", "5"]);
+  });
+});
+
+describe("groupSameSkodaTrips", () => {
+  it("trennt Fahrten, die mehr als zwei Minuten auseinander beginnen", () => {
+    const at = (iso: string) => ({
+      vehicle: "Enyaq",
+      startTime: new Date(iso),
+    });
+    const groups = groupSameSkodaTrips([
+      at("2026-12-19T05:07:51Z"),
+      at("2026-12-19T05:07:51Z"),
+      at("2026-12-19T07:14:00Z"),
+    ]);
+    expect(groups.map((group) => group.length)).toEqual([2, 1]);
   });
 });

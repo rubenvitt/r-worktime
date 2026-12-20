@@ -26,6 +26,8 @@ final class Recorder: NSObject {
     private let manager = CLLocationManager()
     private let motion = CMMotionActivityManager()
     @ObservationIgnored private var policy = TrackingPolicy()
+    /// Prüft im Minutentakt, ob das GPS aus kann (im Stand kommt sonst kein Ereignis)
+    @ObservationIgnored private var ticker: Task<Void, Never>?
     let queue: PointQueue
     let uploader: Uploader
 
@@ -46,6 +48,7 @@ final class Recorder: NSObject {
     func resume() {
         guard recording else { return }
         startMonitoring()
+        setPrecise(policy.tick(now: Date()))
     }
 
     func setRecording(_ on: Bool) {
@@ -59,6 +62,7 @@ final class Recorder: NSObject {
         } else {
             manager.stopMonitoringSignificantLocationChanges()
             manager.stopMonitoringVisits()
+            policy = TrackingPolicy()
             setPrecise(false)
             motion.stopActivityUpdates()
         }
@@ -76,7 +80,9 @@ final class Recorder: NSObject {
     private func startMonitoring() {
         guard CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
         manager.allowsBackgroundLocationUpdates = true
-        manager.showsBackgroundLocationIndicator = true
+        // Kein blaues Symbol in der Statusleiste: Die App hat „Immer“ und muss nicht
+        // zeigen, dass sie im Hintergrund misst
+        manager.showsBackgroundLocationIndicator = false
         manager.startMonitoringSignificantLocationChanges()
         manager.startMonitoringVisits()
         if CMMotionActivityManager.isActivityAvailable() {
@@ -98,8 +104,22 @@ final class Recorder: NSObject {
             manager.desiredAccuracy = kCLLocationAccuracyBest
             manager.distanceFilter = 50
             manager.startUpdatingLocation()
+            startTicker()
         } else {
+            ticker?.cancel()
+            ticker = nil
             manager.stopUpdatingLocation()
+        }
+    }
+
+    private func startTicker() {
+        ticker?.cancel()
+        ticker = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard let self, !Task.isCancelled else { return }
+                self.setPrecise(self.policy.tick(now: Date()))
+            }
         }
     }
 
