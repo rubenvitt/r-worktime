@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dedupeByStart, groupSameSkodaTrips, mapSkodaTrips } from "./trips";
+import {
+  dedupeByStart,
+  groupSameSkodaTrips,
+  legsAtStops,
+  mapSkodaTrips,
+} from "./trips";
 
 describe("mapSkodaTrips", () => {
   it("älteres Fahrzeug: Beginn aus Ende minus Fahrzeit", () => {
@@ -157,5 +162,99 @@ describe("groupSameSkodaTrips", () => {
       at("2026-12-19T07:14:00Z"),
     ]);
     expect(groups.map((group) => group.length)).toEqual([2, 1]);
+  });
+});
+
+describe("Fahrten mit Pause", () => {
+  const wp = (
+    lat: number,
+    name: string,
+    arrival?: string,
+    departure?: string,
+    km?: number,
+  ) => ({
+    coordinates: { latitude: lat, longitude: 10.5 },
+    locationName: name,
+    ...(arrival && { arrivalTime: arrival }),
+    ...(departure && { departureTime: departure }),
+    ...(km != null && { distanceToNextWaypointInKm: km }),
+  });
+
+  it("teilt eine Fahrt an einem langen Halt in zwei Fahrten", () => {
+    const trips = mapSkodaTrips(
+      {
+        dailyTrips: [
+          {
+            date: "2026-12-19",
+            trips: [
+              {
+                id: "77",
+                startTime: "11:34",
+                endTime: "13:19",
+                mileageInKm: 34,
+                travelTimeInMin: 105,
+                startLocationName: "Uelzen",
+                endLocationName: "Uelzen",
+                waypoints: [
+                  wp(52.96, "Uelzen", undefined, "2026-12-19T10:34:00Z", 15),
+                  wp(
+                    53.08,
+                    "Bad Bevensen",
+                    "2026-12-19T10:49:00Z",
+                    "2026-12-19T11:52:00Z",
+                    19,
+                  ),
+                  wp(52.96, "Uelzen", "2026-12-19T12:19:00Z"),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      "Enyaq",
+    );
+    expect(trips).toHaveLength(2);
+    expect(trips[0]).toMatchObject({
+      externalId: "77:1",
+      startTime: "2026-12-19T10:34:00.000Z",
+      endTime: "2026-12-19T10:49:00.000Z",
+      distanceKm: 15,
+      startName: "Uelzen",
+      endName: "Bad Bevensen",
+    });
+    expect(trips[1]).toMatchObject({
+      externalId: "77:2",
+      startTime: "2026-12-19T11:52:00.000Z",
+      endTime: "2026-12-19T12:19:00.000Z",
+      distanceKm: 19,
+      startName: "Bad Bevensen",
+      endName: "Uelzen",
+    });
+  });
+
+  it("kurze Halte (unter 10 Minuten) teilen nicht", () => {
+    expect(
+      legsAtStops([
+        wp(52, "A", undefined, "2026-06-09T04:15:09Z"),
+        wp(52.1, "B", "2026-06-09T04:20:17Z", "2026-06-09T04:29:00Z"),
+        wp(52.2, "C", "2026-06-09T04:57:00Z"),
+      ]),
+    ).toEqual([[0, 2]]);
+  });
+
+  it("mehrere Halte ergeben mehrere Abschnitte", () => {
+    expect(
+      legsAtStops([
+        wp(52, "A", undefined, "2026-06-09T04:00:00Z"),
+        wp(52.1, "B", "2026-06-09T04:20:00Z", "2026-06-09T05:00:00Z"),
+        wp(52.2, "C", "2026-06-09T05:10:00Z", "2026-06-09T05:12:00Z"),
+        wp(52.3, "D", "2026-06-09T05:30:00Z", "2026-06-09T06:00:00Z"),
+        wp(52.4, "E", "2026-06-09T06:30:00Z"),
+      ]),
+    ).toEqual([
+      [0, 1],
+      [1, 3],
+      [3, 4],
+    ]);
   });
 });
