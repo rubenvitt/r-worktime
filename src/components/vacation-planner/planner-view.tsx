@@ -113,6 +113,7 @@ function PlannerContent({ data }: { data: VacationPlannerResponse }) {
       createPlannerContext({
         workDays: data.workDays,
         holidays: data.holidays,
+        halfHolidays: data.halfHolidays,
         booked: data.booked,
       }),
     [data],

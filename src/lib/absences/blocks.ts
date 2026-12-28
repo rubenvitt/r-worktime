@@ -5,6 +5,7 @@
 // Feiertage.
 
 import { shiftDateKey, weekdayOfKey } from "@/lib/dates";
+import type { HolidayShares } from "@/lib/holiday-share";
 import { hoursToAbsenceDays } from "@/lib/reports/absences";
 import type { AbsenceKind } from "./kinds";
 
@@ -24,7 +25,7 @@ export interface AbsenceBlock {
   halfDay: boolean;
   status: AbsenceBlockStatus;
   state: AbsenceBlockState;
-  /** Arbeitstage ohne Feiertage, halbe Tage als 0,5 */
+  /** Arbeitstage ohne Feiertage, halbe Tage und halbe Feiertage als 0,5 */
   days: number;
   /** Nur manuelle Abwesenheiten lassen sich als Ganzes löschen */
   deletable: boolean;
@@ -70,7 +71,7 @@ export interface BlockContext {
   /** 0 = Sonntag … 6 = Samstag, wie UserSettings.workDays */
   workDays: readonly number[];
   /** Offizielle und importierte Feiertage */
-  holidays: ReadonlySet<string>;
+  holidays: HolidayShares;
   /** Tagessoll in Stunden */
   dailyHours: number;
   todayKey: string;
@@ -81,13 +82,14 @@ export interface BuildBlocksInput extends BlockContext {
   looseEntries: readonly LooseEntryRow[];
 }
 
-/** Zählt der Tag als Abwesenheitstag: Arbeitstag und kein Feiertag. */
-function isCountedDay(
+/** Höchster Abwesenheitsanteil des Tags: Arbeitstag abzüglich Feiertag (0, ½, 1). */
+function countableShare(
   key: string,
   workDays: ReadonlySet<number>,
-  holidays: ReadonlySet<string>,
-): boolean {
-  return workDays.has(weekdayOfKey(key)) && !holidays.has(key);
+  holidays: HolidayShares,
+): number {
+  if (!workDays.has(weekdayOfKey(key))) return 0;
+  return 1 - (holidays.get(key) ?? 0);
 }
 
 /** Abwesenheitstage von from bis to: Arbeitstage ohne Feiertage und ohne unterdrückte Tage. */
@@ -102,11 +104,13 @@ export function countAbsenceDays(
   const suppressed = new Set(suppressedDates);
   let count = 0;
   for (let key = from; key <= to; key = shiftDateKey(key, 1)) {
-    if (isCountedDay(key, workDays, ctx.holidays) && !suppressed.has(key)) {
-      count++;
-    }
+    if (suppressed.has(key)) continue;
+    count += Math.min(
+      halfDay ? 0.5 : 1,
+      countableShare(key, workDays, ctx.holidays),
+    );
   }
-  return halfDay ? count / 2 : count;
+  return count;
 }
 
 /** Zustand eines Blocks; „geplant“ heißt wie im Bericht: nach heute. */
@@ -174,9 +178,10 @@ function groupLooseEntries(
 
   for (const date of dates) {
     const hours = hoursByDate.get(date) ?? 0;
-    const days = isCountedDay(date, workDays, ctx.holidays)
-      ? hoursToAbsenceDays(hours, ctx.dailyHours)
-      : 0;
+    const days = Math.min(
+      hoursToAbsenceDays(hours, ctx.dailyHours),
+      countableShare(date, workDays, ctx.holidays),
+    );
     if (current && onlyFreeDaysBetween(current.to, date, ctx, workDays)) {
       current.to = date;
       current.days += days;
@@ -197,7 +202,7 @@ function onlyFreeDaysBetween(
   workDays: ReadonlySet<number>,
 ): boolean {
   for (let key = shiftDateKey(a, 1); key < b; key = shiftDateKey(key, 1)) {
-    if (isCountedDay(key, workDays, ctx.holidays)) return false;
+    if (countableShare(key, workDays, ctx.holidays) > 0) return false;
   }
   return true;
 }

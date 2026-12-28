@@ -102,13 +102,16 @@ export async function GET(request: NextRequest) {
     for (const row of absenceRows) {
       for (const y of yearsOfRange(row.startDate, row.endDate)) years.add(y);
     }
-    const holidays = await loadHolidays(userId, [...years]);
+    const dailyHours = dailyTargetHours(
+      Number(settings.weeklyWorkHours),
+      settings.workDays,
+    );
+    const holidays = await loadHolidays(userId, [...years], dailyHours);
 
-    const weeklyWorkHours = Number(settings.weeklyWorkHours);
     const blocks = buildAbsenceBlocks({
       workDays: settings.workDays,
-      holidays: holidays.allKeys,
-      dailyHours: dailyTargetHours(weeklyWorkHours, settings.workDays),
+      holidays: holidays.shares,
+      dailyHours,
       todayKey,
       absences: absenceRows,
       looseEntries: looseEntries.map((entry) => ({

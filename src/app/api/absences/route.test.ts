@@ -44,7 +44,7 @@ describe("GET /api/absences", () => {
       workDays: [1, 2, 3, 4, 5],
     });
     mocks.loadHolidays.mockResolvedValue({
-      allKeys: new Set(["2026-12-25"]),
+      shares: new Map([["2026-12-25", 1]]),
       names: {},
       unavailableYears: [],
     });
@@ -121,7 +121,7 @@ describe("GET /api/absences", () => {
     const entryWhere = mocks.timeEntryFindMany.mock.calls[0][0].where;
     expect(entryWhere).toMatchObject({ userId: "user-1", absenceId: null });
     // Feiertage auch für das Folgejahr des Blocks über den Jahreswechsel
-    expect(mocks.loadHolidays).toHaveBeenCalledWith("user-1", [2026, 2027]);
+    expect(mocks.loadHolidays).toHaveBeenCalledWith("user-1", [2026, 2027], 8);
   });
 
   it("zählt von Hand gelöschte Tage einer Timewarp-Abwesenheit nicht mit", async () => {

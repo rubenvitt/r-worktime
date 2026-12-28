@@ -7,7 +7,7 @@ import { formatDateShort, formatMonth } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   type DateSpan,
-  isHalfVacationDay,
+  isHalfWorkDay,
   isPlannableDay,
   type PlannerContext,
   vacationDayCost,
@@ -22,7 +22,7 @@ const DRAFT_BACKGROUND =
 const HOLIDAY_BACKGROUND =
   "color-mix(in oklch, var(--positive) 22%, var(--background))";
 
-/** 24./31.12.: halb Arbeitstag, halb frei */
+/** 24./31.12. und halbe Feiertage: halb Arbeitstag, halb frei */
 const HALF_DAY_BACKGROUND = `linear-gradient(135deg, var(--muted) 50%, ${HOLIDAY_BACKGROUND} 50%)`;
 
 interface MonthGrid {
@@ -126,7 +126,9 @@ export function PlannerCalendar({
     const holiday = ctx.holidays[key];
     const booked = ctx.booked.get(key);
     if (holiday) parts.push(holiday);
-    else if (isHalfVacationDay(key) && isPlannableDay(key, ctx)) {
+    else if (isHalfWorkDay(key, ctx)) {
+      const halfHoliday = ctx.halfHolidays[key];
+      if (halfHoliday) parts.push(halfHoliday);
       parts.push("halber Arbeitstag, Urlaub kostet ½ Tag");
     } else if (!ctx.workDays.has(weekdayOfKey(key))) parts.push("frei");
     if (booked) {
@@ -162,7 +164,7 @@ export function PlannerCalendar({
     if (key in ctx.holidays) {
       return { background: HOLIDAY_BACKGROUND, color: "var(--positive)" };
     }
-    if (isHalfVacationDay(key) && isPlannableDay(key, ctx)) {
+    if (isHalfWorkDay(key, ctx)) {
       return { background: HALF_DAY_BACKGROUND };
     }
     return undefined;

@@ -187,3 +187,28 @@ describe("fillSickDay", () => {
     expect(result).toMatchObject({ timing: { status: "synced" } });
   });
 });
+
+describe("fillSickDay (Feiertagseintrag)", () => {
+  const holiday = (hours: number) => ({
+    startTime: new Date("2026-12-24T12:00:00.000Z"),
+    endTime: new Date("2026-12-24T16:00:00.000Z"),
+    duration: new Prisma.Decimal(hours),
+    type: "HOLIDAY",
+  });
+
+  it("füllt am halben Feiertag die andere Hälfte auf", async () => {
+    txMock.timeEntry.findMany.mockResolvedValue([holiday(4)]);
+    expect(await fillSickDay("user-1", "2026-12-24", NOW)).toMatchObject({
+      created: true,
+      hours: 4,
+    });
+  });
+
+  it("legt an einem ganzen eingetragenen Feiertag nichts an", async () => {
+    txMock.timeEntry.findMany.mockResolvedValue([holiday(8)]);
+    expect(await fillSickDay("user-1", "2026-12-24", NOW)).toMatchObject({
+      created: false,
+      reason: "noTarget",
+    });
+  });
+});

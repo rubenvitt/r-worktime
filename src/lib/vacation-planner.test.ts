@@ -255,3 +255,38 @@ describe("bookedDayFromReport", () => {
     ).toBeNull();
   });
 });
+
+describe("halber Feiertag", () => {
+  // Rosenmontag 2027 als halber freier Tag im Betrieb
+  const half = (bookedDays: BookedDay[] = []) =>
+    createPlannerContext({
+      workDays: [1, 2, 3, 4, 5],
+      holidays: HOLIDAYS,
+      halfHolidays: {
+        "2027-02-08": "Rosenmontag",
+        "2027-12-24": "Heiligabend",
+      },
+      booked: bookedDays,
+    });
+
+  it("kostet einen halben Urlaubstag", () => {
+    expect(
+      spanCost({ from: "2027-02-08", to: "2027-02-09" }, half()).needed,
+    ).toBe(1.5);
+  });
+
+  it("kostet an Heiligabend weiterhin genau einen halben Tag", () => {
+    expect(
+      spanCost({ from: "2027-12-24", to: "2027-12-24" }, half()).needed,
+    ).toBe(0.5);
+  });
+
+  it("ist mit halbem Urlaubstag ganz frei", () => {
+    expect(
+      freeStretch(
+        { from: "2027-02-09", to: "2027-02-09" },
+        half([booked("2027-02-08", 0.5)]),
+      ),
+    ).toEqual({ from: "2027-02-06", to: "2027-02-09" });
+  });
+});

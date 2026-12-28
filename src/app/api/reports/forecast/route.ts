@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
     const context = await loadReportContext(userId);
     const [entries, holidays, currentBalance] = await Promise.all([
       loadReportEntries(userId, from, to),
-      loadHolidays(userId, years),
+      loadHolidays(userId, years, context.schedule.dailyHours),
       loadCurrentBalance(userId),
     ]);
 
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
       baseMonths: base,
       entries,
       schedule: context.schedule,
-      holidayKeys: holidays.allKeys,
+      holidays: holidays.shares,
       trackingStart: context.trackingStart,
       currentBalance,
     });

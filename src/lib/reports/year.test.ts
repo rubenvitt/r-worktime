@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HolidayShares } from "@/lib/holiday-share";
 import {
   buildYearReport,
   dateKeysBetween,
@@ -13,7 +14,13 @@ import {
 
 const MON_FRI: WorkSchedule = { workDays: [1, 2, 3, 4, 5], dailyHours: 8 };
 const MON_THU: WorkSchedule = { workDays: [1, 2, 3, 4], dailyHours: 8 };
-const NO_HOLIDAYS: ReadonlySet<string> = new Set();
+const NO_HOLIDAYS: HolidayShares = new Map();
+/** Ganze Feiertage */
+const fullDays = (...keys: string[]): HolidayShares =>
+  new Map(keys.map((key) => [key, 1]));
+/** Halbe Feiertage, z. B. Heiligabend */
+const halfDays = (...keys: string[]): HolidayShares =>
+  new Map(keys.map((key) => [key, 0.5]));
 
 function work(
   date: string,
@@ -91,7 +98,7 @@ describe("summarizeRange", () => {
       from: "2026-03-02",
       to: "2026-03-08",
       schedule: MON_FRI,
-      holidayKeys: new Set(["2026-03-05"]),
+      holidays: fullDays("2026-03-05"),
     });
     expect(summary.workDays).toBe(5);
     expect(summary.holidayDays).toBe(1);
@@ -108,7 +115,7 @@ describe("summarizeRange", () => {
         from: "2026-03-02",
         to: "2026-03-02",
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
       },
     );
     expect(summary.actualHours).toBe(8);
@@ -123,7 +130,7 @@ describe("summarizeRange", () => {
         from: "2026-03-02",
         to: "2026-03-08",
         schedule: MON_THU,
-        holidayKeys: new Set(["2026-03-06"]),
+        holidays: fullDays("2026-03-06"),
       },
     );
     expect(summary.workDays).toBe(4);
@@ -147,7 +154,7 @@ describe("summarizeRange", () => {
         from: "2026-03-02",
         to: "2026-03-06",
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
       },
     );
     expect(summary.billableHours).toBe(5);
@@ -159,12 +166,12 @@ describe("summarizeRange", () => {
 });
 
 describe("summarizeRange (Urlaub/Krank je Tag)", () => {
-  const oneDay = (entries: ReportEntry[], holidayKeys = NO_HOLIDAYS) =>
+  const oneDay = (entries: ReportEntry[], holidays = NO_HOLIDAYS) =>
     summarizeRange(entries, {
       from: "2026-03-02",
       to: "2026-03-02",
       schedule: MON_FRI,
-      holidayKeys,
+      holidays,
     });
 
   it("schreibt einen halben Urlaubstag mit seinen Stunden gut", () => {
@@ -189,7 +196,7 @@ describe("summarizeRange (Urlaub/Krank je Tag)", () => {
   it("schreibt an Feiertagen nichts gut", () => {
     const summary = oneDay(
       [absence("2026-03-02", "VACATION")],
-      new Set(["2026-03-02"]),
+      fullDays("2026-03-02"),
     );
     expect(summary.targetHours).toBe(0);
     expect(summary.actualHours).toBe(0);
@@ -217,7 +224,7 @@ describe("summarizeRange (Urlaub/Krank je Tag)", () => {
         from: "2026-03-02",
         to: "2026-03-06",
         schedule: { workDays: [1, 2, 3, 4, 5], dailyHours: 7.8 },
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
       },
     );
     expect(week.actualHours).toBeCloseTo(week.targetHours, 9);
@@ -232,12 +239,12 @@ describe("summarizeRange (Urlaub/Krank je Tag)", () => {
 });
 
 describe("summarizeRange (Überstundenabbau und unbezahlte Abwesenheit)", () => {
-  const oneDay = (entries: ReportEntry[], holidayKeys = NO_HOLIDAYS) =>
+  const oneDay = (entries: ReportEntry[], holidays = NO_HOLIDAYS) =>
     summarizeRange(entries, {
       from: "2026-03-02",
       to: "2026-03-02",
       schedule: MON_FRI,
-      holidayKeys,
+      holidays,
     });
 
   it("Überstundenabbau: Soll bleibt, keine Gutschrift, keine Arbeit", () => {
@@ -306,7 +313,7 @@ describe("summarizeRange (Überstundenabbau und unbezahlte Abwesenheit)", () => 
   it("an Feiertagen und freien Tagen ändert sich nichts", () => {
     const holiday = oneDay(
       [absence("2026-03-02", "UNPAID_LEAVE")],
-      new Set(["2026-03-02"]),
+      fullDays("2026-03-02"),
     );
     expect(holiday.targetHours).toBe(0);
     expect(holiday.unpaidDays).toBe(0);
@@ -317,7 +324,7 @@ describe("summarizeRange (Überstundenabbau und unbezahlte Abwesenheit)", () => 
         from: "2026-03-07",
         to: "2026-03-07",
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
       },
     );
     expect(saturday.targetHours).toBe(0);
@@ -371,7 +378,7 @@ describe("buildYearReport", () => {
     todayKey: "2026-10-10",
     entries,
     schedule: MON_FRI,
-    holidayKeys: NO_HOLIDAYS,
+    holidays: NO_HOLIDAYS,
     trackingStart,
     initialBalance: 5,
   });
@@ -437,7 +444,7 @@ describe("buildYearReport", () => {
       ],
       schedule: MON_FRI,
       // 01.01.2027 (Fr) ist Feiertag
-      holidayKeys: new Set(["2027-01-01"]),
+      holidays: fullDays("2027-01-01"),
       trackingStart: "2026-12-28",
       initialBalance: 0,
     });
@@ -457,7 +464,7 @@ describe("buildYearReport", () => {
       todayKey: "2026-10-10",
       entries: [],
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: null,
       initialBalance: 0,
     });
@@ -476,12 +483,52 @@ describe("buildYearReport", () => {
       todayKey: "2027-03-01",
       entries,
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart,
       initialBalance: 5,
     });
     expect(past.months[9].status).toBe("closed");
     expect(past.months[11].status).toBe("closed");
     expect(past.months[11].to).toBe("2026-12-31");
+  });
+});
+
+describe("summarizeRange (halber Feiertag)", () => {
+  // Do 24.12.2026
+  const day = "2026-12-24";
+  const halfHoliday = (entries: ReportEntry[]) =>
+    summarizeRange(entries, {
+      from: day,
+      to: day,
+      schedule: MON_FRI,
+      holidays: halfDays(day),
+    });
+
+  it("lässt ohne weiteren Eintrag ein halbes Tagessoll offen", () => {
+    const summary = halfHoliday([]);
+    expect(summary.targetHours).toBe(4);
+    expect(summary.actualHours).toBe(0);
+    expect(summary.holidayDays).toBe(0.5);
+  });
+
+  it("ergibt mit halbem Urlaubstag Saldo 0 und einen halben Urlaubstag", () => {
+    const summary = halfHoliday([absence(day, "VACATION", 4)]);
+    expect(summary.actualHours - summary.targetHours).toBe(0);
+    expect(summary.absenceDays).toBe(0.5);
+  });
+
+  it("schreibt ganztägigen Urlaub nur bis zum halben Soll gut", () => {
+    const summary = halfHoliday([absence(day, "VACATION", 8)]);
+    expect(summary.actualHours).toBe(4);
+    expect(summary.absenceDays).toBe(0.5);
+  });
+
+  it("zählt unbezahlt und Überstundenabbau höchstens für den halben Rest", () => {
+    const unpaid = halfHoliday([absence(day, "UNPAID_LEAVE", 8)]);
+    expect(unpaid.targetHours).toBe(0);
+    expect(unpaid.unpaidDays).toBe(0.5);
+    const reduction = halfHoliday([absence(day, "OVERTIME_REDUCTION", 8)]);
+    expect(reduction.targetHours).toBe(4);
+    expect(reduction.overtimeReductionDays).toBe(0.5);
   });
 });

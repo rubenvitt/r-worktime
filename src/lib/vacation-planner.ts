@@ -7,7 +7,8 @@
 // - Ein Entwurf kostet je Arbeitstag ohne Feiertag einen Urlaubstag, abzüglich
 //   schon gebuchter Abwesenheit an dem Tag (halber Tag gebucht → ½ Tag offen).
 // - Heiligabend und Silvester (HALF_VACATION_DAYS) kosten an Arbeitstagen
-//   nur einen halben Urlaubstag; mit ½ Tag gebucht sind sie frei.
+//   nur einen halben Urlaubstag; mit ½ Tag gebucht sind sie frei. Ebenso
+//   jeder andere eingetragene halbe Feiertag.
 // - Freie Tage am Stück: der Zeitraum, verlängert um angrenzende freie Tage.
 // - Brückentage: höchstens MAX_BRIDGE_DAYS Arbeitstage zwischen zwei freien
 //   Blöcken (auch über freie Tage hinweg), und im entstehenden freien Block
@@ -37,8 +38,10 @@ export interface BookedDay {
 export interface PlannerContext {
   /** 0 = Sonntag … 6 = Samstag */
   workDays: ReadonlySet<number>;
-  /** Offizielle Feiertage: Datum → Name */
+  /** Ganze Feiertage: Datum → Name */
   holidays: Readonly<Record<string, string>>;
+  /** Eingetragene halbe Feiertage: Datum → Name */
+  halfHolidays: Readonly<Record<string, string>>;
   /** Gebuchte Abwesenheit je Tag (Timewarp, Dialog, Timing) */
   booked: ReadonlyMap<string, BookedDay>;
 }
@@ -53,11 +56,13 @@ export interface DateSpan {
 export function createPlannerContext(input: {
   workDays: readonly number[];
   holidays: Readonly<Record<string, string>>;
+  halfHolidays?: Readonly<Record<string, string>>;
   booked: readonly BookedDay[];
 }): PlannerContext {
   return {
     workDays: new Set(input.workDays),
     holidays: input.holidays,
+    halfHolidays: input.halfHolidays ?? {},
     booked: new Map(input.booked.map((day) => [day.dateKey, day])),
   };
 }
@@ -86,10 +91,18 @@ export function isHalfVacationDay(key: string): boolean {
   return HALF_VACATION_DAYS.includes(key.slice(5));
 }
 
+/** Halber Arbeitstag: Heiligabend, Silvester oder halber Feiertag */
+export function isHalfWorkDay(key: string, ctx: PlannerContext): boolean {
+  return (
+    isPlannableDay(key, ctx) &&
+    (isHalfVacationDay(key) || key in ctx.halfHolidays)
+  );
+}
+
 /** Urlaubstage, die ein Tag kostet: 0, ½ oder 1 */
 export function vacationDayCost(key: string, ctx: PlannerContext): number {
   if (!isPlannableDay(key, ctx)) return 0;
-  return isHalfVacationDay(key) ? 0.5 : 1;
+  return isHalfWorkDay(key, ctx) ? 0.5 : 1;
 }
 
 export function isFreeDay(key: string, ctx: PlannerContext): boolean {
@@ -286,8 +299,10 @@ export interface VacationPlannerResponse {
   year: number;
   todayKey: string;
   workDays: number[];
-  /** Offizielle und importierte Feiertage, Vorjahr bis Folgejahr */
+  /** Offizielle und importierte ganze Feiertage, Vorjahr bis Folgejahr */
   holidays: Record<string, string>;
+  /** Eingetragene halbe Feiertage, Vorjahr bis Folgejahr */
+  halfHolidays: Record<string, string>;
   holidayServiceUnavailable: boolean;
   /** Gebuchte Abwesenheit an Arbeitstagen des Jahres */
   booked: BookedDay[];

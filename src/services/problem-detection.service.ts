@@ -9,6 +9,7 @@ import {
   weekdayOfKey,
   yearsOfRange,
 } from "@/lib/dates";
+import { buildHolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
 import { loadOfficialHolidays } from "@/services/holiday.service";
 import type {
@@ -78,12 +79,16 @@ export class ProblemDetectionService {
     );
     // Feiertag = offiziell (Feiertags-Dienst) oder importiert (HOLIDAY-Eintrag);
     // ohne Dienst bleiben die importierten
-    const holidayKeys = new Set(Object.keys(official.names));
-    for (const entry of entries) {
-      if (entry.type === "HOLIDAY") {
-        holidayKeys.add(dateKeyFromDbDate(entry.date));
-      }
-    }
+    const holidayShares = buildHolidayShares({
+      officialKeys: Object.keys(official.names),
+      imported: entries
+        .filter((entry) => entry.type === "HOLIDAY")
+        .map((entry) => ({
+          date: dateKeyFromDbDate(entry.date),
+          hours: Number(entry.duration),
+        })),
+      dailyHours: dailyWorkHours,
+    });
 
     // Analysiere jeden Tag im Zeitraum
     const problems: ProblemDay[] = [];
@@ -104,7 +109,12 @@ export class ProblemDetectionService {
 
       const weekday = weekdayOfKey(key);
       const weekend = weekday === 0 || weekday === 6;
-      const holiday = holidayKeys.has(key);
+      const holidayShare = holidayShares.get(key) ?? 0;
+      const holiday = holidayShare >= 1;
+      // Halber Feiertag: Die andere Hälfte ist ein halber Arbeitstag, der
+      // Feiertagseintrag selbst belegt sie nicht
+      const halfHoliday = holidayShare > 0 && !holiday;
+      const expectedHours = dailyWorkHours * (1 - holidayShare);
       // Kein Soll: freier Tag laut Einstellungen oder Feiertag
       const noTarget = !workDays.has(weekday) || holiday;
 
@@ -112,7 +122,10 @@ export class ProblemDetectionService {
       if (noTarget && dayEntries.length === 0) continue;
 
       const totalHours = dayEntries.reduce(
-        (sum, entry) => sum + Number(entry.duration),
+        (sum, entry) =>
+          halfHoliday && entry.type === "HOLIDAY"
+            ? sum
+            : sum + Number(entry.duration),
         0,
       );
 
@@ -130,11 +143,11 @@ export class ProblemDetectionService {
         stats.missingDays++;
       } else if (hasLeave && totalHours === 0) {
         problemType = null;
-      } else if (totalHours === 0 && !holiday) {
+      } else if (totalHours === 0 && holidayShare === 0) {
         // Ein 0-h-Feiertagseintrag ist kein Problem
         problemType = "zero_hours";
         stats.zeroHoursDays++;
-      } else if (totalHours < dailyWorkHours && !noTarget) {
+      } else if (totalHours < expectedHours && !noTarget) {
         problemType = "incomplete";
         stats.incompleteDays++;
       }
@@ -150,7 +163,7 @@ export class ProblemDetectionService {
           date: berlinDayStart(key),
           type: problemType,
           currentHours: totalHours,
-          expectedHours: noTarget ? 0 : dailyWorkHours,
+          expectedHours: noTarget ? 0 : expectedHours,
           entries: dayEntries.map((e) => ({
             ...e,
             duration: Number(e.duration),

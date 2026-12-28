@@ -150,3 +150,43 @@ describe("getWeekData (KW 53/2026 mit Neujahr)", () => {
     expect(week.summary.targetHours).toBe(32);
   });
 });
+
+describe("getWeekData (halber Feiertag, KW 52/2026)", () => {
+  beforeEach(() => {
+    prismaMock.userSettings.findUnique.mockResolvedValue({
+      weeklyWorkHours: new Prisma.Decimal(40),
+      workDays: [1, 2, 3, 4, 5],
+    });
+    prismaMock.timeEntry.findMany.mockReset();
+    officialHolidaysMock.mockReset();
+    officialHolidaysMock.mockResolvedValue({
+      names: { "2026-12-25": "1. Weihnachtstag" },
+      unavailableYears: [],
+    });
+  });
+
+  it("halbiert das Soll und schreibt einen halben Urlaubstag gut", async () => {
+    prismaMock.timeEntry.findMany.mockResolvedValue([
+      { ...entry("2026-12-24", 4, "HOLIDAY"), description: "Heiligabend" },
+      entry("2026-12-24", 4, "VACATION"),
+    ]);
+    const week = await weekService.getWeekData("u1", 2026, 52);
+
+    const christmasEve = week.days[3];
+    expect(christmasEve.holiday).toEqual({
+      name: "Heiligabend",
+      imported: true,
+    });
+    expect(christmasEve.targetHours).toBe(4);
+    expect(christmasEve.absenceHours).toBe(4);
+    expect(christmasEve.difference).toBe(0);
+  });
+
+  it("lässt ohne weiteren Eintrag ein halbes Tagessoll offen", async () => {
+    prismaMock.timeEntry.findMany.mockResolvedValue([
+      entry("2026-12-24", 4, "HOLIDAY"),
+    ]);
+    const week = await weekService.getWeekData("u1", 2026, 52);
+    expect(week.days[3].difference).toBe(-4);
+  });
+});

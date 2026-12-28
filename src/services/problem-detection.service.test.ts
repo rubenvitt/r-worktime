@@ -159,3 +159,47 @@ describe("findProblematicDays (Überstundenabbau, unbezahlt)", () => {
     expect(byKey.get("2026-03-30")?.type).toBe("incomplete");
   });
 });
+
+describe("findProblematicDays (halber Feiertag)", () => {
+  beforeEach(() => {
+    prismaMock.userSettings.findUnique.mockResolvedValue({
+      weeklyWorkHours: new Prisma.Decimal(40),
+      workDays: [1, 2, 3, 4, 5],
+    });
+    prismaMock.reviewedDay.findMany.mockResolvedValue([]);
+    prismaMock.timeEntry.findMany.mockReset();
+    officialHolidaysMock.mockReset();
+    officialHolidaysMock.mockResolvedValue({
+      names: { "2026-04-03": "Karfreitag", "2026-04-06": "Ostermontag" },
+      unavailableYears: [],
+    });
+  });
+
+  const fullWeek = [
+    entry("2026-03-30", 8),
+    entry("2026-03-31", 8),
+    entry("2026-04-01", 8),
+  ];
+
+  it("meldet die offene andere Hälfte", async () => {
+    const { byKey } = await problemsFor([
+      ...fullWeek,
+      entry("2026-04-02", 4, "HOLIDAY"),
+    ]);
+    expect(byKey.get("2026-04-02")).toMatchObject({
+      type: "incomplete",
+      currentHours: 0,
+      expectedHours: 4,
+      isHoliday: false,
+    });
+  });
+
+  it("meldet nichts, wenn die andere Hälfte belegt ist", async () => {
+    const { byKey } = await problemsFor([
+      ...fullWeek,
+      entry("2026-04-02", 4, "HOLIDAY"),
+      entry("2026-04-02", 4, "VACATION"),
+    ]);
+    expect(byKey.size).toBe(0);
+  });
+});

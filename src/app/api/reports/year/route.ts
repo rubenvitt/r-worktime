@@ -70,7 +70,11 @@ export async function GET(request: NextRequest) {
         ? loadReportEntries(userId, context.trackingStart, to)
         : Promise.resolve([]),
       // Auch das Vorjahr ab Erfassungsbeginn: der Eröffnungssaldo braucht dessen Feiertage
-      loadHolidays(userId, holidayYears(context.trackingStart, year)),
+      loadHolidays(
+        userId,
+        holidayYears(context.trackingStart, year),
+        context.schedule.dailyHours,
+      ),
       isCurrentYear ? loadCurrentBalance(userId) : Promise.resolve(null),
     ]);
 
@@ -80,7 +84,7 @@ export async function GET(request: NextRequest) {
       todayKey,
       entries,
       schedule: context.schedule,
-      holidayKeys: holidays.allKeys,
+      holidays: holidays.shares,
       trackingStart: context.trackingStart,
       initialBalance: context.initialBalance,
     });

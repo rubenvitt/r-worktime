@@ -30,10 +30,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [report, holidays, drafts, calendar] = await Promise.all([
+    const [report, drafts, calendar] = await Promise.all([
       loadAbsenceReport(userId, year, todayKey),
-      // Nachbarjahre für Brücken über den Jahreswechsel
-      loadHolidays(userId, [year - 1, year, year + 1]),
       prisma.vacationDraft.findMany({
         where: {
           userId,
@@ -47,12 +45,25 @@ export async function GET(request: NextRequest) {
         select: { feedUrlEnc: true, lastSyncAt: true },
       }),
     ]);
+    // Nachbarjahre für Brücken über den Jahreswechsel
+    const holidays = await loadHolidays(
+      userId,
+      [year - 1, year, year + 1],
+      report.dailyTargetHours,
+    );
+    const holidayNames = (half: boolean) =>
+      Object.fromEntries(
+        Object.entries(holidays.names).filter(
+          ([key]) => (holidays.shares.get(key) ?? 0) < 1 === half,
+        ),
+      );
 
     const body: VacationPlannerResponse = {
       year,
       todayKey,
       workDays: report.workDays,
-      holidays: holidays.names,
+      holidays: holidayNames(false),
+      halfHolidays: holidayNames(true),
       holidayServiceUnavailable:
         report.holidayServiceUnavailable ||
         holidays.unavailableYears.length > 0,

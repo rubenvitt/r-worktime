@@ -5,6 +5,9 @@
 // damit der kumulierte Verlauf zu /overtime passt:
 // - Soll: Tagessoll an jedem konfigurierten Arbeitstag, außer an Feiertagen
 //   (offiziell laut Feiertags-Dienst oder als HOLIDAY-Eintrag importiert).
+//   Ein halber Feiertag (HOLIDAY-Eintrag über das halbe Tagessoll, z. B.
+//   Heiligabend) halbiert das Soll; Abwesenheiten zählen dort höchstens für
+//   die andere Hälfte (siehe holiday-share.ts).
 // - Ist: WORK und OVERTIME, jeder Eintrag auf Viertelstunden gerundet.
 //   HOLIDAY-Einträge zählen nicht als Ist, sie mindern nur das Soll.
 // - Urlaub/Krank: je Kalendertag werden die Stunden (ungerundet) summiert und höchstens
@@ -21,6 +24,7 @@
 // - Gezählt wird erst ab dem Erfassungsbeginn (Tag nach dem Anfangssaldo).
 
 import { monthRange, shiftDateKey, weekdayOfKey } from "@/lib/dates";
+import type { HolidayShares } from "@/lib/holiday-share";
 import { absenceDayShare, hoursToAbsenceDays } from "@/lib/reports/absences";
 import { classifyBillingStatus } from "@/lib/reports/billing-status";
 
@@ -113,7 +117,7 @@ export interface RangeSummary {
   unknownBillingHours: number;
   /** Konfigurierte Arbeitstage im Zeitraum (inkl. Feiertage/Urlaub) */
   workDays: number;
-  /** Feiertage, die auf einen Arbeitstag fallen */
+  /** Feiertage, die auf einen Arbeitstag fallen, halbe anteilig */
   holidayDays: number;
   /** Urlaubs-/Krankheitstage an Soll-Tagen, halbe Tage anteilig (wie im Abwesenheiten-Bericht) */
   absenceDays: number;
@@ -159,23 +163,23 @@ export interface RangeOptions {
   from: string;
   to: string;
   schedule: WorkSchedule;
-  holidayKeys: ReadonlySet<string>;
+  holidays: HolidayShares;
 }
 
 /**
- * Soll eines Kalendertags: Tagessoll an Arbeitstagen ohne Feiertag, sonst 0;
- * unbezahlte Stunden des Tags mindern es (höchstens bis 0).
+ * Soll eines Kalendertags: Tagessoll an Arbeitstagen, an Feiertagen um deren
+ * Anteil gemindert (ganzer Feiertag 0, halber die Hälfte), sonst 0; unbezahlte Stunden des Tags mindern es (höchstens bis 0).
  */
 export function dayTargetHours(
   key: string,
   schedule: WorkSchedule,
-  holidayKeys: ReadonlySet<string>,
+  holidays: HolidayShares,
   unpaidHours = 0,
 ): number {
   if (!schedule.workDays.includes(weekdayOfKey(key))) return 0;
-  if (holidayKeys.has(key)) return 0;
+  const base = schedule.dailyHours * (1 - (holidays.get(key) ?? 0));
   const reduction = unpaidHours > 0 ? unpaidHours : 0;
-  return Math.max(0, schedule.dailyHours - reduction);
+  return Math.max(0, base - reduction);
 }
 
 /** Gutschrift für Urlaub/Krank eines Tags: Summe der Stunden, höchstens das Soll. */
@@ -212,7 +216,7 @@ export function addLeaveHours(hours: LeaveHours, entry: ReportEntry): void {
 /** Soll, Ist und Abrechnung für einen Zeitraum (inklusive Grenzen). */
 export function summarizeRange(
   entries: readonly ReportEntry[],
-  { from, to, schedule, holidayKeys }: RangeOptions,
+  { from, to, schedule, holidays }: RangeOptions,
 ): RangeSummary {
   const summary = emptySummary();
   if (from > to) return summary;
@@ -241,26 +245,29 @@ export function summarizeRange(
   for (const key of dateKeysBetween(from, to)) {
     if (!schedule.workDays.includes(weekdayOfKey(key))) continue;
     summary.workDays++;
-    if (holidayKeys.has(key)) {
-      summary.holidayDays++;
-      continue;
-    }
+    const holidayShare = holidays.get(key) ?? 0;
+    summary.holidayDays += holidayShare;
+    // Anteil des Tags, der noch Arbeitstag ist
+    const openShare = 1 - holidayShare;
+    if (openShare <= 0) continue;
     const leave = leaveHours.get(key);
-    const target = dayTargetHours(key, schedule, holidayKeys, leave?.unpaid);
+    const target = dayTargetHours(key, schedule, holidays, leave?.unpaid);
     summary.targetHours += target;
     if (!leave) continue;
-    summary.unpaidDays += hoursToAbsenceDays(leave.unpaid, schedule.dailyHours);
-    summary.overtimeReductionDays += hoursToAbsenceDays(
-      leave.overtimeReduction,
-      schedule.dailyHours,
+    summary.unpaidDays += Math.min(
+      openShare,
+      hoursToAbsenceDays(leave.unpaid, schedule.dailyHours),
+    );
+    summary.overtimeReductionDays += Math.min(
+      openShare,
+      hoursToAbsenceDays(leave.overtimeReduction, schedule.dailyHours),
     );
     const credit = absenceCreditHours(leave.sick + leave.vacation, target);
     if (credit <= 0) continue;
     summary.actualHours += credit;
-    summary.absenceDays += absenceDayShare(
-      leave.sick,
-      leave.vacation,
-      schedule.dailyHours,
+    summary.absenceDays += Math.min(
+      openShare,
+      absenceDayShare(leave.sick, leave.vacation, schedule.dailyHours),
     );
   }
   summary.actualHours += summary.workHours;
@@ -312,7 +319,7 @@ export interface YearReportInput {
   entries: readonly ReportEntry[];
   schedule: WorkSchedule;
   /** Feiertage, die die Sollzeit mindern */
-  holidayKeys: ReadonlySet<string>;
+  holidays: HolidayShares;
   /** Erster gezählter Tag; null = nichts erfasst */
   trackingStart: string | null;
   /** Anfangssaldo in Stunden (0 ohne Anfangssaldo) */
@@ -328,11 +335,10 @@ function quarterStatus(statuses: PeriodStatus[]): PeriodStatus {
 }
 
 export function buildYearReport(input: YearReportInput): YearReport {
-  const { year, todayKey, entries, schedule, holidayKeys, trackingStart } =
-    input;
+  const { year, todayKey, entries, schedule, holidays, trackingStart } = input;
   const yearFirst = `${year}-01-01`;
   const yearLast = `${year}-12-31`;
-  const options = { schedule, holidayKeys };
+  const options = { schedule, holidays };
 
   // Saldo zu Beginn des Jahres (bzw. am Erfassungsbeginn, falls im Jahr)
   let openingBalance: number | null = null;
