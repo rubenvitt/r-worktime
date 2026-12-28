@@ -145,7 +145,10 @@ export function AreaView({ areaId, day }: { areaId: string; day: string }) {
             <PanelHeader title="Projekte" meta="Letzte 4 Wochen" />
             <PanelBody flush>
               {data.projects.length === 0 ? (
-                <EmptyState title="Keine Zeit in den letzten 4 Wochen" />
+                <EmptyState
+                  figure="hub"
+                  title="Keine Zeit in den letzten 4 Wochen"
+                />
               ) : (
                 <ul className="divide-y">
                   {data.projects.map((p) => (

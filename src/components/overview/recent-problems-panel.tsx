@@ -47,6 +47,7 @@ export function RecentProblemsPanel({ className }: { className?: string }) {
           </div>
         ) : problems.length === 0 ? (
           <EmptyState
+            figure="format"
             className="py-6"
             title="Keine offenen Tage."
             description="Alle Tage der letzten Woche sind erfasst oder geprüft."

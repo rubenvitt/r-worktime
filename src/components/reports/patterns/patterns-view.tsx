@@ -167,6 +167,7 @@ function PatternsContent({ data }: { data: PatternsResponse }) {
     return (
       <Panel>
         <EmptyState
+          figure="lockers"
           title="Noch keine abgeschlossenen Tage"
           description="Dieser Zeitraum liegt in der Zukunft oder hat gerade erst begonnen. Ausgewertet wird bis einschließlich gestern."
         />
@@ -180,6 +181,7 @@ function PatternsContent({ data }: { data: PatternsResponse }) {
       <div className="space-y-3">
         <Panel>
           <EmptyState
+            figure="plot"
             title="Keine Arbeitszeiten im Zeitraum"
             description={
               data.excluded.bulkFillDays > 0

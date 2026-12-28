@@ -196,6 +196,7 @@ export function TimingSyncStatusCard({
       <Panel aria-labelledby="timing-status-title">
         <PanelHeader title={<span id="timing-status-title">Status</span>} />
         <EmptyState
+          figure="plug"
           title="Timing ist noch nicht verbunden."
           description="Hinterleg einen API-Key, dann übernimmt der Sync deine Zeiteinträge."
           action={

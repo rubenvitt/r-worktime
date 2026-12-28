@@ -194,7 +194,10 @@ export default function OvertimePage() {
           </>
         ) : months.length === 0 ? (
           <Panel>
-            <EmptyState title={`Für ${year} gibt es noch keine Zeiten.`} />
+            <EmptyState
+              figure="plot"
+              title={`Für ${year} gibt es noch keine Zeiten.`}
+            />
           </Panel>
         ) : (
           <>

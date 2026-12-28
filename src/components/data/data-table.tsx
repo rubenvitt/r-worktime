@@ -782,6 +782,7 @@ export function DataTable({
       <Panel>
         {hasFilter ? (
           <EmptyState
+            figure="sieve"
             title="Keine Einträge für diese Filter."
             action={
               <Button variant="outline" size="sm" onClick={resetFilters}>
@@ -791,6 +792,7 @@ export function DataTable({
           />
         ) : (
           <EmptyState
+            figure="plug"
             title="Noch keine Zeiteinträge."
             action={
               <Button asChild size="sm">

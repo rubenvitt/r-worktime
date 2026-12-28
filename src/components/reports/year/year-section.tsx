@@ -256,6 +256,7 @@ export function YearSection({ data }: { data: YearReportResponse }) {
     return (
       <Panel>
         <EmptyState
+          figure="drawer"
           title="Noch keine Einträge"
           description="Sobald Zeiten erfasst oder aus Timing übernommen sind, erscheint hier die Jahresübersicht."
           action={
@@ -273,6 +274,7 @@ export function YearSection({ data }: { data: YearReportResponse }) {
     return (
       <Panel>
         <EmptyState
+          figure="lockers"
           title={`Keine erfassten Monate in ${report.year}`}
           description={
             before

@@ -434,6 +434,7 @@ export function ProblemsView() {
     body = (
       <Panel>
         <EmptyState
+          figure="lockers"
           title={`Noch keine abgeschlossenen Tage im ${monthName}.`}
         />
       </Panel>
@@ -448,6 +449,7 @@ export function ProblemsView() {
     body = (
       <Panel>
         <EmptyState
+          figure="format"
           title={
             reviewStatus === "reviewed"
               ? "Noch keine geprüften Tage."

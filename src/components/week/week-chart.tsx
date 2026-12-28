@@ -74,7 +74,12 @@ export function WeekChart({
     );
   }
   if (!days || days.length === 0) {
-    return <EmptyState title="Für diese Woche gibt es keine Tageswerte." />;
+    return (
+      <EmptyState
+        figure="plot"
+        title="Für diese Woche gibt es keine Tageswerte."
+      />
+    );
   }
 
   // Tage über das zurückgelieferte Datum zuordnen, nicht über eine eigene KW-Rechnung

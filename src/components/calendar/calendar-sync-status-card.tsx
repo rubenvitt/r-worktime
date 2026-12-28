@@ -83,6 +83,7 @@ export function CalendarSyncStatusCard({
       <Panel aria-labelledby="calendar-status-title">
         <PanelHeader title={<span id="calendar-status-title">Status</span>} />
         <EmptyState
+          figure="plug"
           title="Noch kein Kalender-Feed hinterlegt."
           description="Hinterleg die Feed-Adresse aus Timewarp, dann übernimmt der Abgleich deine Abwesenheiten."
           action={

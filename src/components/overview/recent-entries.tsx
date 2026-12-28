@@ -84,6 +84,7 @@ export function RecentEntries({ className }: { className?: string }) {
           </div>
         ) : entries.length === 0 ? (
           <EmptyState
+            figure="plug"
             title="Noch keine Zeiten erfasst."
             description="Verbinde Timing, dann erscheinen deine Einträge hier."
             action={

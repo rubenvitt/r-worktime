@@ -606,6 +606,7 @@ export function TimesheetView() {
         ) : days.length === 0 ? (
           <Panel>
             <EmptyState
+              figure="drawer"
               title={
                 prefs.root
                   ? `Keine Einträge im ${monthLabel} im Projekt ‚${prefs.root}‘.`
@@ -618,6 +619,7 @@ export function TimesheetView() {
             <RefetchBar active={isFetching} />
             {rows.length === 0 ? (
               <EmptyState
+                figure="sieve"
                 title={
                   filter === "missing-notes"
                     ? "Alle Tage haben eine Notiz."

@@ -254,6 +254,7 @@ export function TravelReport() {
             {isEmpty ? (
               <Panel>
                 <EmptyState
+                  figure="dish"
                   title={`Keine Reisetage im Jahr ${year}.`}
                   description="Sobald ein Eintrag ein Schlüsselwort enthält, erscheint der Tag hier als Vorschlag. Tage ohne Einträge kannst du rechts direkt festlegen."
                 />
@@ -293,6 +294,7 @@ export function TravelReport() {
                 {byMonth.length === 0 ? (
                   <Panel>
                     <EmptyState
+                      figure="sieve"
                       title={
                         filter === "open"
                           ? "Keine offenen Vorschläge."
