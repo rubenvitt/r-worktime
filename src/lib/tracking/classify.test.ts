@@ -58,4 +58,29 @@ describe("summarizeEntries", () => {
     });
     expect(summary.byProject["Work ▸ A"]).toBe(90);
   });
+
+  it("zählt Überschneidungen in der Gesamtsumme nur einmal (RWT-21)", () => {
+    // Flamme 15:06–17:02 parallel zu Arbeit 14:45–16:30 (07.12.2026)
+    const summary = summarizeEntries([
+      {
+        kind: "work",
+        minutes: 105,
+        projectPath: "Work ▸ SEW",
+        start: "2026-12-07T13:45:00Z",
+        end: "2026-12-07T15:30:00Z",
+      },
+      {
+        kind: "personal",
+        minutes: 116,
+        projectPath: "Personal ▸ Flammen",
+        start: "2026-12-07T14:06:00Z",
+        end: "2026-12-07T16:02:00Z",
+      },
+    ]);
+    expect(summary.overlapMinutes).toBe(84);
+    expect(summary.totalMinutes).toBe(137);
+    // Arbeit, privat und Projekte behalten ihre vollen Minuten
+    expect(summary.byKind).toEqual({ work: 105, personal: 116 });
+    expect(summary.byProject["Personal ▸ Flammen"]).toBe(116);
+  });
 });

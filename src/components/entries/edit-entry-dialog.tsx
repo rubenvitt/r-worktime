@@ -222,6 +222,8 @@ export function EditEntryDialog({
       if (!response.ok) {
         throw new Error("Fehler beim Speichern des Eintrags");
       }
+      const saved = await response.json().catch(() => null);
+      let warning: string | null = saved?.warning ?? null;
 
       // Projekt über die Erfassung: wechselt es nach privat, wandert der Eintrag
       // Nur bei Typ Arbeit: die Erfassung leitet den Typ aus dem Projekt ab
@@ -243,6 +245,7 @@ export function EditEntryDialog({
         if (!projectResponse.ok || !body?.success) {
           throw new Error(body?.error ?? "Projekt nicht gespeichert");
         }
+        warning = body.data?.warning ?? warning;
         if (body.data?.kind === "personal") {
           toast.info(
             "Das Projekt ist privat – der Eintrag zählt jetzt als private Zeit.",
@@ -251,6 +254,7 @@ export function EditEntryDialog({
       }
 
       toast.success("Eintrag gespeichert");
+      if (warning) toast.warning(warning);
       onEntryUpdated();
       onOpenChange(false);
       form.reset();

@@ -15,6 +15,11 @@ import {
   joinDescription,
 } from "@/lib/tracking/classify";
 import { TrackingError } from "@/lib/tracking/errors";
+import {
+  type EntryOverlap,
+  findOverlaps,
+  overlapWarning,
+} from "@/lib/tracking/overlaps";
 import { summarizeEntries } from "@/lib/tracking/summary";
 import { overtimeService } from "@/services/overtime.service";
 import {
@@ -87,6 +92,13 @@ export interface TrackedEntry {
   projectPath: string | null;
   billingStatus: string | null;
   source: EntrySource;
+}
+
+/** Gespeicherter Eintrag mit Hinweis auf Überschneidungen (blockiert nicht). */
+export interface SavedEntry extends TrackedEntry {
+  overlaps: EntryOverlap[];
+  /** Hinweistext für Oberfläche und MCP, null ohne Überschneidung */
+  warning: string | null;
 }
 
 export interface RunningTimerView {
@@ -219,17 +231,102 @@ async function afterWorkChange(userId: string, types: (EntryType | null)[]) {
   if (types.includes("SICK")) await pushPendingSickEntriesNow(userId);
 }
 
+/**
+ * Vorhandene Einträge (Arbeit und privat, auch importierte), die sich mit
+ * start–end überschneiden. Ohne Länge (start = end) zählt der Zeitpunkt.
+ */
+export async function overlapsFor(
+  userId: string,
+  start: Date,
+  end: Date,
+  exceptId?: string,
+  db: Db = prisma,
+): Promise<EntryOverlap[]> {
+  const point = end <= start;
+  const where = {
+    userId,
+    ...(exceptId ? { id: { not: exceptId } } : {}),
+    startTime: point ? { lte: start } : { lt: end },
+    endTime: { gt: start },
+  };
+  const select = {
+    id: true,
+    startTime: true,
+    endTime: true,
+    title: true,
+    notes: true,
+    projectPath: true,
+  } as const;
+  const [work, personal] = await Promise.all([
+    db.timeEntry.findMany({
+      where,
+      select: { ...select, description: true },
+    }),
+    db.personalEntry.findMany({ where, select }),
+  ]);
+  return findOverlaps({ start, end }, [
+    ...work.map((row) => ({
+      id: row.id,
+      kind: "work" as const,
+      start: row.startTime,
+      end: row.endTime,
+      title: row.title ?? row.description ?? null,
+      projectPath: row.projectPath,
+    })),
+    ...personal.map((row) => ({
+      id: row.id,
+      kind: "personal" as const,
+      start: row.startTime,
+      end: row.endTime,
+      title: row.title,
+      projectPath: row.projectPath,
+    })),
+  ]);
+}
+
+/**
+ * Hinweis für die älteren Eintrags-Routen: best effort, ein Fehler beim
+ * Nachschauen darf das Speichern nicht scheitern lassen.
+ */
+export async function overlapNotice(
+  userId: string,
+  start: Date,
+  end: Date,
+  exceptId?: string,
+): Promise<{ overlaps: EntryOverlap[]; warning: string | null }> {
+  try {
+    const overlaps = await overlapsFor(userId, start, end, exceptId);
+    return { overlaps, warning: overlapWarning(overlaps) };
+  } catch (error) {
+    console.error("Überschneidungen nicht geprüft:", error);
+    return { overlaps: [], warning: null };
+  }
+}
+
+async function withOverlaps(
+  userId: string,
+  entry: TrackedEntry,
+): Promise<SavedEntry> {
+  const overlaps = await overlapsFor(
+    userId,
+    new Date(entry.start),
+    new Date(entry.end),
+    entry.id,
+  );
+  return { ...entry, overlaps, warning: overlapWarning(overlaps) };
+}
+
 export async function createEntry(
   userId: string,
   input: EntryInput,
-): Promise<TrackedEntry> {
+): Promise<SavedEntry> {
   const classification = classifyProjectPath(
     input.projectPath,
     await getWorkRoots(userId),
   );
   const entry = await insertEntry(prisma, userId, input, classification);
   if (entry.kind === "work") await afterWorkChange(userId, [entry.type]);
-  return entry;
+  return withOverlaps(userId, entry);
 }
 
 export async function listEntries(
@@ -291,7 +388,7 @@ export async function updateEntry(
   userId: string,
   id: string,
   patch: EntryPatch,
-): Promise<TrackedEntry> {
+): Promise<SavedEntry> {
   const { entry: current, duration } = await findOwnEntry(userId, id);
   const merged: EntryInput = {
     start: patch.start ?? current.start,
@@ -372,7 +469,7 @@ export async function updateEntry(
   if (current.kind === "work" || updated.kind === "work") {
     await afterWorkChange(userId, [current.type, updated.type]);
   }
-  return updated;
+  return withOverlaps(userId, updated);
 }
 
 export async function deleteEntry(userId: string, id: string): Promise<void> {
@@ -430,7 +527,7 @@ export async function stopTimer(
   userId: string,
   options: z.infer<typeof timerStopSchema> = {},
   now = new Date(),
-): Promise<{ stopped: boolean; entry: TrackedEntry | null }> {
+): Promise<{ stopped: boolean; entry: SavedEntry | null }> {
   const roots = await getWorkRoots(userId);
   const result = await prisma.$transaction(async (tx) => {
     const timer = await tx.runningTimer.findUnique({ where: { userId } });
@@ -461,7 +558,10 @@ export async function stopTimer(
   if (result.entry?.kind === "work") {
     await afterWorkChange(userId, [result.entry.type]);
   }
-  return { stopped: true, entry: result.entry };
+  return {
+    stopped: true,
+    entry: result.entry ? await withOverlaps(userId, result.entry) : null,
+  };
 }
 
 /** Startet einen Timer; ein laufender wird vorher gestoppt (wie in Timing). */
@@ -469,7 +569,13 @@ export async function startTimer(
   userId: string,
   input: TimerInput,
   now = new Date(),
-): Promise<{ timer: RunningTimerView; stoppedEntry: TrackedEntry | null }> {
+): Promise<{
+  timer: RunningTimerView;
+  stoppedEntry: SavedEntry | null;
+  /** Einträge, die den Startzeitpunkt schon abdecken */
+  overlaps: EntryOverlap[];
+  warning: string | null;
+}> {
   const { entry } = await stopTimer(userId, {}, now);
   try {
     const timer = await prisma.runningTimer.create({
@@ -481,7 +587,13 @@ export async function startTimer(
         projectPath: input.projectPath ?? null,
       },
     });
-    return { timer: toTimerView(timer, now), stoppedEntry: entry };
+    const overlaps = await overlapsFor(userId, now, now);
+    return {
+      timer: toTimerView(timer, now),
+      stoppedEntry: entry,
+      overlaps,
+      warning: overlapWarning(overlaps, "Der Timer läuft parallel zu"),
+    };
   } catch (error) {
     // Paralleler Start hat gewonnen
     if (

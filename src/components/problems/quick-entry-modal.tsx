@@ -109,8 +109,9 @@ export function QuickEntryModal({
 
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (entry: { warning?: string | null }) => {
       toast.success("Eintrag nachgetragen");
+      if (entry?.warning) toast.warning(entry.warning);
       onSuccess();
       onOpenChange(false);
     },

@@ -101,7 +101,8 @@ function TimerPanel() {
     start.mutate(
       { title, projectPath },
       {
-        onSuccess: () => {
+        onSuccess: ({ warning }) => {
+          if (warning) toast.warning(warning);
           setTitle("");
           setProjectPath("");
         },
@@ -112,12 +113,14 @@ function TimerPanel() {
 
   const handleStop = () =>
     stop.mutate(undefined, {
-      onSuccess: ({ entry }) =>
+      onSuccess: ({ entry }) => {
         toast.success(
           entry
             ? `Gespeichert: ${formatDuration(entry.minutes)} h`
             : "Gestoppt, unter einer Minute wird nichts gespeichert",
-        ),
+        );
+        if (entry?.warning) toast.warning(entry.warning);
+      },
       onError: (error) => toast.error(error.message),
     });
 
@@ -301,6 +304,7 @@ function EntryFields({
           toast.success(
             `${entry.kind === "work" ? "Arbeitszeit" : "Private Zeit"} gespeichert`,
           );
+          if (entry.warning) toast.warning(entry.warning);
           const chosen = ruleKeys.find((k) => `${k.kind}:${k.key}` === rule);
           if (chosen && entry.projectPath) {
             // Promise statt mutate-Callbacks: onSaved schließt das Formular gleich danach
