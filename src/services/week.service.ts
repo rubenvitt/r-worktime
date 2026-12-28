@@ -5,6 +5,7 @@ import {
   isoWeekRange,
   weekdayOfKey,
 } from "@/lib/dates";
+import { buildHolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
 import { absenceCreditHours, dayTargetHours } from "@/lib/reports/year";
 import { loadOfficialHolidays } from "@/services/holiday.service";
@@ -130,11 +131,17 @@ export class WeekService {
           : null;
 
       // Soll wie im Saldo: Tagessoll an Arbeitstagen, offizielle und
-      // importierte Feiertage mindern es. Der Feiertags-Eintrag selbst zählt
+      // importierte Feiertage mindern es, halbe zur Hälfte. Der Feiertags-Eintrag selbst zählt
       // nicht als Arbeit.
       // Unbezahlte Abwesenheit mindert das Soll um ihre Stunden,
       // Überstundenabbau lässt es stehen und schreibt nichts gut.
-      const holidayKeys = new Set(holiday ? [dateKey] : []);
+      const holidayShares = buildHolidayShares({
+        officialKeys: officialName ? [dateKey] : [],
+        imported: dayEntries
+          .filter((e) => e.type === PrismaEntryType.HOLIDAY)
+          .map((e) => ({ date: dateKey, hours: Number(e.duration) })),
+        dailyHours: userSettings.dailyHours,
+      });
       const unpaidHours = dayEntries
         .filter(
           (e) =>
@@ -147,7 +154,7 @@ export class WeekService {
           workDays: userSettings.workDays,
           dailyHours: userSettings.dailyHours,
         },
-        holidayKeys,
+        holidayShares,
         unpaidHours,
       );
 

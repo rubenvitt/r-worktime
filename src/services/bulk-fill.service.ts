@@ -1,8 +1,11 @@
 import { EntrySource, type Prisma } from "@prisma/client";
 import { addDays, endOfDay, format, isWeekend, startOfDay } from "date-fns";
 import { dateKeyFromDbDate, yearsOfRange } from "@/lib/dates";
+import { buildHolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
+import { dailyTargetHours } from "@/lib/reports/absences";
 import { loadOfficialHolidays } from "@/services/holiday.service";
+import { getUserSettings } from "@/services/settings.service";
 import { EntryType } from "@/types/database";
 
 export interface BulkFillRequest {
@@ -26,31 +29,102 @@ export interface BulkFillResponse {
   };
 }
 
+type SkipReason = keyof BulkFillResponse["skipReasons"];
+
+interface BulkFillDay {
+  date: Date;
+  /** Grund, den Tag auszulassen; null = auffüllen */
+  skip: SkipReason | null;
+  /** Halber Feiertag: nur die andere Hälfte auffüllen */
+  half: boolean;
+}
+
 /**
- * Feiertage im Zeitraum: importierte HOLIDAY-Einträge plus offizielle aus dem
- * Feiertags-Dienst – an offiziellen Feiertagen ist kein Soll, Auffüllen
- * würde dort Überstunden erzeugen. Ohne Dienst bleiben die importierten.
+ * Tage des Zeitraums mit der Entscheidung, ob sie aufgefüllt werden –
+ * gemeinsam für Vorschau und Auffüllen. Feiertage sind die eingetragenen
+ * (HOLIDAY) plus die offiziellen aus dem Feiertags-Dienst: dort ist kein Soll,
+ * Auffüllen würde Überstunden erzeugen. Ohne Dienst bleiben die eingetragenen.
  */
-async function holidayKeysFor(
-  startDate: Date,
-  endDate: Date,
-  imported: { date: Date }[],
-): Promise<Set<string>> {
-  const keys = new Set(imported.map((h) => dateKeyFromDbDate(h.date)));
-  const official = await loadOfficialHolidays(
-    yearsOfRange(
-      format(startDate, "yyyy-MM-dd"),
-      format(endDate, "yyyy-MM-dd"),
+async function planBulkFillDays(
+  request: Pick<
+    BulkFillRequest,
+    "userId" | "startDate" | "endDate" | "skipExisting"
+  >,
+): Promise<BulkFillDay[]> {
+  const { userId, startDate, endDate, skipExisting } = request;
+  const date = { gte: startOfDay(startDate), lte: endOfDay(endDate) };
+
+  const [settings, official, holidays, existing] = await Promise.all([
+    getUserSettings(userId),
+    loadOfficialHolidays(
+      yearsOfRange(
+        format(startDate, "yyyy-MM-dd"),
+        format(endDate, "yyyy-MM-dd"),
+      ),
     ),
-  );
-  for (const key of Object.keys(official.names)) keys.add(key);
-  return keys;
+    prisma.timeEntry.findMany({
+      where: { userId, type: EntryType.HOLIDAY, date },
+      select: { date: true, duration: true },
+    }),
+    // Der Feiertagseintrag selbst belegt die andere Hälfte nicht
+    skipExisting
+      ? prisma.timeEntry.findMany({
+          where: { userId, type: { not: EntryType.HOLIDAY }, date },
+          select: { date: true },
+        })
+      : [],
+  ]);
+
+  const holidayShares = buildHolidayShares({
+    officialKeys: Object.keys(official.names),
+    imported: holidays.map((h) => ({
+      date: dateKeyFromDbDate(h.date),
+      hours: Number(h.duration),
+    })),
+    dailyHours: dailyTargetHours(settings.weeklyWorkHours, settings.workDays),
+  });
+  const existingDates = new Set(existing.map((e) => dateKeyFromDbDate(e.date)));
+
+  const days: BulkFillDay[] = [];
+  for (
+    let current = new Date(startDate);
+    current <= endDate;
+    current = addDays(current, 1)
+  ) {
+    const key = format(current, "yyyy-MM-dd");
+    const holidayShare = holidayShares.get(key) ?? 0;
+    let skip: SkipReason | null = null;
+    if (isWeekend(current)) skip = "weekend";
+    else if (holidayShare >= 1) skip = "holiday";
+    else if (existingDates.has(key)) skip = "existing";
+    days.push({ date: current, skip, half: holidayShare > 0 });
+  }
+  return days;
+}
+
+/** Zählt die Tage: aufgefüllt bzw. ausgelassen nach Grund. */
+function summarizeDays(days: readonly BulkFillDay[]): BulkFillResponse {
+  const response: BulkFillResponse = {
+    created: 0,
+    skipped: 0,
+    skipReasons: { weekend: 0, holiday: 0, existing: 0 },
+  };
+  for (const { skip } of days) {
+    if (skip === null) {
+      response.created++;
+      continue;
+    }
+    response.skipped++;
+    response.skipReasons[skip]++;
+  }
+  return response;
 }
 
 export class BulkFillService {
   /**
    * Befüllt alle Arbeitstage in einem Zeitraum mit Standard-Arbeitszeiten
-   * Überspringt Wochenenden, Feiertage und existierende Einträge
+   * Überspringt Wochenenden, Feiertage und existierende Einträge; an halben
+   * Feiertagen wird die andere Hälfte aufgefüllt
    */
   async fillWorkdays(request: BulkFillRequest): Promise<BulkFillResponse> {
     const {
@@ -61,7 +135,6 @@ export class BulkFillService {
       startTime,
       endTime,
       description = "Bulk-Fill Arbeitszeit",
-      skipExisting,
     } = request;
 
     // Validierung
@@ -88,103 +161,33 @@ export class BulkFillService {
       throw new Error("Startzeit muss vor der Endzeit liegen");
     }
 
-    const response: BulkFillResponse = {
-      created: 0,
-      skipped: 0,
-      skipReasons: {
-        weekend: 0,
-        holiday: 0,
-        existing: 0,
-      },
-    };
-
-    // Hole alle Feiertage im Zeitraum
-    const holidays = await prisma.timeEntry.findMany({
-      where: {
-        userId,
-        type: EntryType.HOLIDAY,
-        date: {
-          gte: startOfDay(startDate),
-          lte: endOfDay(endDate),
-        },
-      },
-      select: {
-        date: true,
-      },
-    });
-
-    const holidayDates = await holidayKeysFor(startDate, endDate, holidays);
-
-    // Hole alle existierenden Einträge im Zeitraum
-    const existingEntries = skipExisting
-      ? await prisma.timeEntry.findMany({
-          where: {
-            userId,
-            date: {
-              gte: startOfDay(startDate),
-              lte: endOfDay(endDate),
-            },
-          },
-          select: {
-            date: true,
-          },
-        })
-      : [];
-
-    const existingDates = new Set(
-      existingEntries.map((e) => dateKeyFromDbDate(e.date)),
-    );
+    const days = await planBulkFillDays(request);
 
     // Erstelle Array mit allen zu erstellenden Einträgen
     const entriesToCreate: Prisma.TimeEntryCreateManyInput[] = [];
-    let currentDate = new Date(startDate);
+    for (const { date, skip, half } of days) {
+      if (skip !== null) continue;
+      // Erstelle Daten in UTC für konsistente Speicherung
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth();
+      const day = date.getUTCDate();
 
-    while (currentDate <= endDate) {
-      const dateString = format(currentDate, "yyyy-MM-dd");
+      const entryStartTime = new Date(
+        Date.UTC(year, month, day, startHour, startMinute, 0, 0),
+      );
+      const fullMinutes = (endHour - startHour) * 60 + endMinute - startMinute;
+      const minutes = half ? Math.round(fullMinutes / 2) : fullMinutes;
 
-      // Prüfe ob Wochenende
-      if (isWeekend(currentDate)) {
-        response.skipReasons.weekend++;
-        response.skipped++;
-      }
-      // Prüfe ob Feiertag
-      else if (holidayDates.has(dateString)) {
-        response.skipReasons.holiday++;
-        response.skipped++;
-      }
-      // Prüfe ob bereits existiert
-      else if (skipExisting && existingDates.has(dateString)) {
-        response.skipReasons.existing++;
-        response.skipped++;
-      }
-      // Erstelle Eintrag
-      else {
-        // Erstelle Daten in UTC für konsistente Speicherung
-        const year = currentDate.getUTCFullYear();
-        const month = currentDate.getUTCMonth();
-        const day = currentDate.getUTCDate();
-
-        const entryDate = new Date(Date.UTC(year, month, day, 0, 0, 0, 0));
-        const entryStartTime = new Date(
-          Date.UTC(year, month, day, startHour, startMinute, 0, 0),
-        );
-        const entryEndTime = new Date(
-          Date.UTC(year, month, day, endHour, endMinute, 0, 0),
-        );
-
-        entriesToCreate.push({
-          userId,
-          date: entryDate,
-          startTime: entryStartTime,
-          endTime: entryEndTime,
-          duration: dailyHours,
-          type: EntryType.WORK,
-          description,
-          source: EntrySource.BULK_FILL,
-        });
-      }
-
-      currentDate = addDays(currentDate, 1);
+      entriesToCreate.push({
+        userId,
+        date: new Date(Date.UTC(year, month, day, 0, 0, 0, 0)),
+        startTime: entryStartTime,
+        endTime: new Date(entryStartTime.getTime() + minutes * 60_000),
+        duration: half ? dailyHours / 2 : dailyHours,
+        type: EntryType.WORK,
+        description,
+        source: EntrySource.BULK_FILL,
+      });
     }
 
     // Batch-Insert mit Transaction für Atomizität
@@ -197,93 +200,20 @@ export class BulkFillService {
             skipDuplicates: true, // Falls doch Duplikate auftreten
           });
         });
-
-        response.created = entriesToCreate.length;
       } catch (error) {
         console.error("Fehler beim Bulk-Insert:", error);
         throw new Error("Fehler beim Erstellen der Zeiteinträge");
       }
     }
 
-    return response;
+    return summarizeDays(days);
   }
 
   /**
    * Berechnet eine Vorschau der zu erstellenden Einträge ohne sie zu speichern
    */
   async previewBulkFill(request: BulkFillRequest): Promise<BulkFillResponse> {
-    const { userId, startDate, endDate, skipExisting } = request;
-
-    const response: BulkFillResponse = {
-      created: 0,
-      skipped: 0,
-      skipReasons: {
-        weekend: 0,
-        holiday: 0,
-        existing: 0,
-      },
-    };
-
-    // Hole alle Feiertage im Zeitraum
-    const holidays = await prisma.timeEntry.findMany({
-      where: {
-        userId,
-        type: EntryType.HOLIDAY,
-        date: {
-          gte: startOfDay(startDate),
-          lte: endOfDay(endDate),
-        },
-      },
-      select: {
-        date: true,
-      },
-    });
-
-    const holidayDates = await holidayKeysFor(startDate, endDate, holidays);
-
-    // Hole alle existierenden Einträge im Zeitraum
-    const existingEntries = skipExisting
-      ? await prisma.timeEntry.findMany({
-          where: {
-            userId,
-            date: {
-              gte: startOfDay(startDate),
-              lte: endOfDay(endDate),
-            },
-          },
-          select: {
-            date: true,
-          },
-        })
-      : [];
-
-    const existingDates = new Set(
-      existingEntries.map((e) => dateKeyFromDbDate(e.date)),
-    );
-
-    // Zähle die Tage
-    let currentDate = new Date(startDate);
-
-    while (currentDate <= endDate) {
-      const dateString = format(currentDate, "yyyy-MM-dd");
-
-      if (isWeekend(currentDate)) {
-        response.skipReasons.weekend++;
-        response.skipped++;
-      } else if (holidayDates.has(dateString)) {
-        response.skipReasons.holiday++;
-        response.skipped++;
-      } else if (skipExisting && existingDates.has(dateString)) {
-        response.skipReasons.existing++;
-        response.skipped++;
-      } else {
-        response.created++;
-      }
-
-      currentDate = addDays(currentDate, 1);
-    }
-
-    return response;
+    return summarizeDays(await planBulkFillDays(request));
   }
 }
 

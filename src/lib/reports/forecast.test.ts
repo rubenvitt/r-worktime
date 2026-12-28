@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HolidayShares } from "@/lib/holiday-share";
 import { buildAbsenceReport } from "./absences";
 import {
   buildForecast,
@@ -10,7 +11,13 @@ import { dateKeysBetween, type ReportEntry, type WorkSchedule } from "./year";
 
 const MON_FRI: WorkSchedule = { workDays: [1, 2, 3, 4, 5], dailyHours: 8 };
 const MON_THU: WorkSchedule = { workDays: [1, 2, 3, 4], dailyHours: 8 };
-const NO_HOLIDAYS: ReadonlySet<string> = new Set();
+const NO_HOLIDAYS: HolidayShares = new Map();
+/** Ganze Feiertage */
+const fullDays = (...keys: string[]): HolidayShares =>
+  new Map(keys.map((key) => [key, 1]));
+/** Halbe Feiertage, z. B. Heiligabend */
+const halfDays = (...keys: string[]): HolidayShares =>
+  new Map(keys.map((key) => [key, 0.5]));
 
 function work(
   date: string,
@@ -89,7 +96,7 @@ describe("computeBaseline", () => {
       baseMonths: 6,
       entries,
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: "2026-08-03",
     });
     expect(baseline.consideredMonths).toEqual([
@@ -134,7 +141,7 @@ describe("computeBaseline", () => {
         ]),
       ],
       schedule: MON_FRI,
-      holidayKeys: new Set(["2026-09-30"]),
+      holidays: fullDays("2026-09-30"),
       trackingStart: null,
     });
     expect(baseline.months).toHaveLength(1);
@@ -155,7 +162,7 @@ describe("computeBaseline", () => {
         source: "BULK_FILL",
       }),
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: null,
     });
     expect(baseline.months).toEqual([]);
@@ -173,7 +180,7 @@ describe("computeBaseline", () => {
         work("2026-09-03", 10, { billingStatus: null }),
       ],
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: null,
     });
     // 6 h abrechenbar von 18 h gesamt; ohne Status zählt im Nenner mit
@@ -189,7 +196,7 @@ describe("computeBaseline", () => {
       baseMonths: 1,
       entries: [work("2026-09-01", 6)],
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: null,
     });
     expect(baseline.hoursPerDay).not.toBeNull();
@@ -225,7 +232,7 @@ describe("buildForecast", () => {
     baseMonths: 1,
     entries: [...history, ...planned],
     schedule: MON_FRI,
-    holidayKeys: new Set(["2026-12-25", "2027-01-01"]),
+    holidays: fullDays("2026-12-25", "2027-01-01"),
     trackingStart: "2026-09-01",
     currentBalance: 10,
   });
@@ -298,7 +305,7 @@ describe("buildForecast", () => {
       baseMonths: 1,
       entries: [...history, { ...absence("2026-12-24", "VACATION"), hours: 4 }],
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: "2026-09-01",
       currentBalance: 0,
     });
@@ -315,7 +322,7 @@ describe("buildForecast", () => {
       baseMonths: 6,
       entries: [],
       schedule: MON_THU,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: null,
       currentBalance: -2,
     });
@@ -336,7 +343,7 @@ describe("buildForecast", () => {
       baseMonths: 1,
       entries: history,
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: "2026-09-01",
       currentBalance: 0,
     });
@@ -352,7 +359,7 @@ describe("buildForecast", () => {
       horizon: 3,
       baseMonths: 1,
       schedule: MON_FRI,
-      holidayKeys: NO_HOLIDAYS,
+      holidays: NO_HOLIDAYS,
       trackingStart: "2026-09-01",
     };
 
@@ -382,7 +389,7 @@ describe("buildForecast", () => {
       const holiday = buildForecast({
         ...base,
         entries: september,
-        holidayKeys: new Set(["2026-10-12"]),
+        holidays: fullDays("2026-10-12"),
         currentBalance: 0,
       });
       expect(holiday.months[0].todayRemainingHours).toBe(0);
@@ -422,7 +429,7 @@ describe("buildForecast", () => {
         baseMonths: 1,
         entries: [...history, ...entries],
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
         trackingStart: "2026-09-01",
         currentBalance: 0,
       }).months[1].absenceDays;
@@ -471,7 +478,7 @@ describe("buildForecast", () => {
         baseMonths: 1,
         entries: [...history, ...entries, ...todayEntries],
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
         trackingStart: "2026-09-01",
         currentBalance: 0,
       });
@@ -533,7 +540,7 @@ describe("buildForecast", () => {
           absence("2026-09-02", "UNPAID_LEAVE"),
         ],
         schedule: MON_FRI,
-        holidayKeys: NO_HOLIDAYS,
+        holidays: NO_HOLIDAYS,
         trackingStart: null,
       });
       expect(baseline.months[0].availableDays).toBe(20);
@@ -551,12 +558,80 @@ describe("buildForecast", () => {
             absence("2026-10-09", type),
           ],
           schedule: MON_FRI,
-          holidayKeys: NO_HOLIDAYS,
+          holidays: NO_HOLIDAYS,
           trackingStart: "2026-09-01",
           currentBalance: 0,
         });
         expect(forecast.months[0].todayRemainingHours).toBe(0);
       }
     });
+  });
+});
+
+describe("halber Feiertag", () => {
+  it("zählt in der Basis als halber verfügbarer Tag", () => {
+    // Sep 2026: 22 Arbeitstage à 8 h, am 30.09. halber Feiertag und 4 h Arbeit
+    const baseline = computeBaseline({
+      todayKey: "2026-10-10",
+      baseMonths: 1,
+      entries: [
+        ...workEveryWeekday("2026-09-01", "2026-09-29", 8),
+        work("2026-09-30", 4),
+      ],
+      schedule: MON_FRI,
+      holidays: halfDays("2026-09-30"),
+      trackingStart: null,
+    });
+    expect(baseline.months[0]).toMatchObject({
+      workDays: 22,
+      holidayDays: 0.5,
+      availableDays: 21.5,
+    });
+    expect(baseline.hoursPerDay).toBe(8);
+  });
+
+  const december = (entries: ReportEntry[]) =>
+    buildForecast({
+      todayKey: "2026-11-30",
+      horizon: 3,
+      baseMonths: 1,
+      entries,
+      schedule: MON_FRI,
+      holidays: halfDays("2026-12-24"),
+      trackingStart: null,
+      currentBalance: 0,
+    }).months.find((m) => m.month === "2026-12");
+
+  it("mindert Soll und erwartete Arbeit künftiger Monate um einen halben Tag", () => {
+    // Dez 2026: 23 Arbeitstage
+    expect(december([])).toMatchObject({
+      holidayDays: 0.5,
+      availableDays: 22.5,
+      targetHours: 180,
+      expectedHours: 180,
+    });
+  });
+
+  it("zählt geplanten Urlaub am halben Feiertag nur halb", () => {
+    expect(december([absence("2026-12-24", "VACATION")])).toMatchObject({
+      holidayDays: 0.5,
+      absenceDays: 0.5,
+      availableDays: 22,
+      targetHours: 176,
+    });
+  });
+
+  it("erwartet heute nur noch den halben Tag", () => {
+    const forecast = buildForecast({
+      todayKey: "2026-12-24",
+      horizon: 3,
+      baseMonths: 1,
+      entries: [work("2026-12-24", 1)],
+      schedule: MON_FRI,
+      holidays: halfDays("2026-12-24"),
+      trackingStart: null,
+      currentBalance: 0,
+    });
+    expect(forecast.months[0].todayRemainingHours).toBe(3);
   });
 });

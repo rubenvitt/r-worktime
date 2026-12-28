@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
           source: { not: EntrySource.ADJUSTMENT },
           date: { gte: berlinDayStart(from), lte: berlinDayStart(to) },
         },
-        select: { date: true, type: true, description: true },
+        select: { date: true, type: true, description: true, duration: true },
       });
       return planAbsenceRange({
         from,
@@ -96,6 +96,7 @@ export async function POST(request: NextRequest) {
           date: dateKeyFromDbDate(entry.date),
           type: entry.type,
           description: entry.description,
+          hours: Number(entry.duration),
         })),
       });
     };

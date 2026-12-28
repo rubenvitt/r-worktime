@@ -5,6 +5,7 @@
 import { EntrySource, EntryType } from "@prisma/client";
 import { withUserAbsenceLock } from "@/lib/absences/lock";
 import { berlinDayStart, weekdayOfKey } from "@/lib/dates";
+import { buildHolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
 import { dailyTargetHours } from "@/lib/reports/absences";
 import {
@@ -55,7 +56,16 @@ async function createLocalSickEntry(
       where: { userId, date: berlinDayStart(dateKey) },
       select: { startTime: true, endTime: true, duration: true, type: true },
     });
-    if (dayEntries.some((entry) => entry.type === EntryType.HOLIDAY)) {
+    // Ganzer Feiertag: kein Soll. Am halben zählt der Eintrag als belegt,
+    // planSickFill füllt dann nur die andere Hälfte
+    const holidayShares = buildHolidayShares({
+      officialKeys: [],
+      imported: dayEntries
+        .filter((entry) => entry.type === EntryType.HOLIDAY)
+        .map((entry) => ({ date: dateKey, hours: Number(entry.duration) })),
+      dailyHours,
+    });
+    if ((holidayShares.get(dateKey) ?? 0) >= 1) {
       return { id: null, reason: "noTarget" as const };
     }
     const plan = planSickFill(

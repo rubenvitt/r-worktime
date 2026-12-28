@@ -656,3 +656,55 @@ describe("planDays – Timing nachtragen ohne Duplikat", () => {
     expect(plan.remove).toEqual([]);
   });
 });
+
+describe("planDays – halber Feiertag", () => {
+  const halfHoliday = () =>
+    entry({
+      id: "holiday",
+      date: "2026-12-24",
+      type: "HOLIDAY",
+      source: "MANUAL",
+      absenceId: null,
+      externalId: null,
+      duration: 4,
+    });
+  const christmasEve = (halfDay: boolean) =>
+    absence({ startDate: "2026-12-24", endDate: "2026-12-24", halfDay });
+
+  it("legt für einen ganzen Urlaubstag nur die andere Hälfte an", () => {
+    const plan = planDays(
+      input({ absences: [christmasEve(false)], entries: [halfHoliday()] }),
+    );
+    expect(plan.create).toEqual([
+      expect.objectContaining({ date: "2026-12-24", hours: 4, halfDay: true }),
+    ]);
+  });
+
+  it("lässt einen halben Urlaubstag neben dem halben Feiertag stehen", () => {
+    const plan = planDays(
+      input({
+        absences: [christmasEve(true)],
+        entries: [halfHoliday(), entry({ date: "2026-12-24", duration: 4 })],
+      }),
+    );
+    expect(plan).toEqual({ link: [], create: [], remove: [], unlink: [] });
+  });
+
+  it("kürzt einen schon angelegten ganzen Tag auf die andere Hälfte", () => {
+    const plan = planDays(
+      input({
+        absences: [christmasEve(false)],
+        entries: [
+          halfHoliday(),
+          entry({ id: "full", date: "2026-12-24", duration: 8 }),
+        ],
+      }),
+    );
+    expect(plan.remove).toEqual([
+      expect.objectContaining({ entryId: "full", reason: "halfDayChanged" }),
+    ]);
+    expect(plan.create).toEqual([
+      expect.objectContaining({ hours: 4, halfDay: true, replaces: "full" }),
+    ]);
+  });
+});

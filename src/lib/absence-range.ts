@@ -9,6 +9,7 @@ import {
   shiftDateKey,
   weekdayOfKey,
 } from "@/lib/dates";
+import { buildHolidayShares } from "@/lib/holiday-share";
 
 export type AbsenceRangeType = "VACATION" | "SICK";
 
@@ -126,11 +127,13 @@ export function validateAbsenceRange(range: {
   return null;
 }
 
-/** Vorhandener Eintrag im Zeitraum (nur Datum und Art werden gebraucht). */
+/** Vorhandener Eintrag im Zeitraum. */
 export interface ExistingDayEntry {
   date: string;
   type: string;
   description?: string | null;
+  /** Dauer; nur bei HOLIDAY gebraucht (halber oder ganzer Feiertag) */
+  hours: number;
 }
 
 export interface AbsencePlanInput {
@@ -145,7 +148,8 @@ export interface AbsencePlanInput {
   officialHolidays: Record<string, string>;
   /**
    * Einträge im Zeitraum; HOLIDAY, VACATION, SICK, OVERTIME_REDUCTION und
-   * UNPAID_LEAVE führen zum Überspringen
+   * UNPAID_LEAVE führen zum Überspringen. Ein halber Feiertag nicht: dort
+   * wird die andere Hälfte geplant.
    */
   existingEntries: readonly ExistingDayEntry[];
 }
@@ -183,6 +187,12 @@ export function planAbsenceRange(input: AbsencePlanInput): AbsencePlan {
   const workDays = new Set(input.workDays);
   const hours = round2(input.halfDay ? input.dailyHours / 2 : input.dailyHours);
 
+  const halfDayHours = round2(input.dailyHours / 2);
+  const holidayShares = buildHolidayShares({
+    officialKeys: Object.keys(input.officialHolidays),
+    imported: input.existingEntries.filter((e) => e.type === "HOLIDAY"),
+    dailyHours: input.dailyHours,
+  });
   const importedHolidays = new Map<string, string>();
   const existingAbsences = new Map<string, string>();
   for (const entry of input.existingEntries) {
@@ -206,7 +216,8 @@ export function planAbsenceRange(input: AbsencePlanInput): AbsencePlan {
       continue;
     }
     const holiday = input.officialHolidays[key] ?? importedHolidays.get(key);
-    if (holiday) {
+    const holidayShare = holidayShares.get(key) ?? 0;
+    if (holiday && holidayShare >= 1) {
       skipped.push({ date: key, reason: "holiday", label: holiday });
       continue;
     }
@@ -216,13 +227,14 @@ export function planAbsenceRange(input: AbsencePlanInput): AbsencePlan {
       continue;
     }
     const startTime = berlinWallClock(key, ABSENCE_START_HOUR);
+    const dayHours = holidayShare > 0 ? halfDayHours : hours;
     days.push({
       date: key,
-      hours,
+      hours: dayHours,
       startTime,
       // Minutengenau wie der Eintragsdialog
       endTime: new Date(
-        startTime.getTime() + Math.round(hours * 60) * (MS_PER_HOUR / 60),
+        startTime.getTime() + Math.round(dayHours * 60) * (MS_PER_HOUR / 60),
       ),
     });
   }
@@ -231,7 +243,7 @@ export function planAbsenceRange(input: AbsencePlanInput): AbsencePlan {
     days,
     skipped,
     nonWorkDays,
-    totalHours: round2(days.length * hours),
+    totalHours: round2(days.reduce((sum, day) => sum + day.hours, 0)),
   };
 }
 

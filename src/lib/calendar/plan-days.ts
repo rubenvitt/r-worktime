@@ -9,6 +9,7 @@ import {
   entryTypeForKind,
   writesToTiming,
 } from "@/lib/absences/kinds";
+import { buildHolidayShares } from "@/lib/holiday-share";
 
 /** Timewarp-Einträge beginnen um 08:00 Berliner Zeit (wie die Urlaube in Timing). */
 export const TIMEWARP_START_HOUR = 8;
@@ -154,7 +155,7 @@ export function isHalfDayEntry(duration: number, dailyHours: number): boolean {
   return duration < dailyHours * HALF_DAY_THRESHOLD;
 }
 
-/** Soll-Tage einer aktiven Abwesenheit: Arbeitstage ohne Feiertage und ohne unterdrückte Tage. */
+/** Soll-Tage einer aktiven Abwesenheit: Arbeitstage ohne ganze Feiertage und ohne unterdrückte Tage. */
 function targetDates(
   absence: DayPlanAbsence,
   input: DayPlanInput,
@@ -175,6 +176,7 @@ function targetDates(
     existingEntries: holidayEntries.map((entry) => ({
       date: entry.date,
       type: entry.type,
+      hours: entry.duration,
     })),
   });
   return days.map((day) => day.date).filter((date) => !suppressed.has(date));
@@ -189,6 +191,14 @@ export function planDays(input: DayPlanInput): DayPlan {
   const absences = [...input.absences].sort(compareAbsences);
   const absenceIds = new Set(absences.map((a) => a.id));
   const holidayEntries = input.entries.filter((e) => e.type === "HOLIDAY");
+  const holidayShares = buildHolidayShares({
+    officialKeys: Object.keys(input.officialHolidays),
+    imported: holidayEntries.map((e) => ({ date: e.date, hours: e.duration })),
+    dailyHours: input.dailyHours,
+  });
+  // Am halben Feiertag bleibt für jede Abwesenheit nur die andere Hälfte
+  const isHalfDay = (absence: DayPlanAbsence, date: string) =>
+    absence.halfDay || (holidayShares.get(date) ?? 0) > 0;
 
   const linkedByAbsence = new Map<string, DayPlanEntry[]>();
   for (const entry of input.entries) {
@@ -290,7 +300,8 @@ export function planDays(input: DayPlanInput): DayPlan {
       const kindChanged = entry.type !== entryType;
       const halfDayChanged =
         own &&
-        isHalfDayEntry(entry.duration, input.dailyHours) !== absence.halfDay;
+        isHalfDayEntry(entry.duration, input.dailyHours) !==
+          isHalfDay(absence, entry.date);
       if (kindChanged && !own) {
         plan.unlink.push({ ...ref(entry.date), entryId: entry.id });
         continue;
@@ -329,11 +340,12 @@ export function planDays(input: DayPlanInput): DayPlan {
         writesToTiming(absence.kind) &&
         !occupiedDates.has(entry.date)
       ) {
-        const hours = timewarpDayHours(absence.halfDay, input.dailyHours);
+        const halfDay = isHalfDay(absence, entry.date);
+        const hours = timewarpDayHours(halfDay, input.dailyHours);
         plan.create.push({
           ...ref(entry.date),
           entryType,
-          halfDay: absence.halfDay,
+          halfDay,
           hours,
           ...timewarpDayTimes(entry.date, hours),
           toTiming: true,
@@ -352,11 +364,12 @@ export function planDays(input: DayPlanInput): DayPlan {
         plan.link.push({ ...ref(date), entryId: free.id });
         continue;
       }
-      const hours = timewarpDayHours(absence.halfDay, input.dailyHours);
+      const halfDay = isHalfDay(absence, date);
+      const hours = timewarpDayHours(halfDay, input.dailyHours);
       plan.create.push({
         ...ref(date),
         entryType,
-        halfDay: absence.halfDay,
+        halfDay,
         hours,
         ...timewarpDayTimes(date, hours),
         toTiming: input.timingEnabled && writesToTiming(absence.kind),

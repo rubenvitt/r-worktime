@@ -30,6 +30,7 @@ import {
   shiftMonthKey,
   weekdayOfKey,
 } from "@/lib/dates";
+import type { HolidayShares } from "@/lib/holiday-share";
 import { absenceDayShare, hoursToAbsenceDays } from "@/lib/reports/absences";
 import {
   billableShare,
@@ -134,7 +135,7 @@ export interface BaselineInput {
   entries: readonly ReportEntry[];
   schedule: WorkSchedule;
   /** Alle Feiertage (offiziell und importiert) */
-  holidayKeys: ReadonlySet<string>;
+  holidays: HolidayShares;
   /** Erster gezählter Tag; null = ab Monatsbeginn */
   trackingStart: string | null;
 }
@@ -186,10 +187,14 @@ function summarizeBaseMonth(
   for (const key of dateKeysBetween(from, lastKey)) {
     if (!input.schedule.workDays.includes(weekdayOfKey(key))) continue;
     workDays++;
-    if (input.holidayKeys.has(key)) holidayDays++;
-    else if (absenceDays.has(key)) absenceCount++;
-    else if (bulkFillDays.has(key) && !realWorkDays.has(key)) bulkOnly++;
-    else availableDays++;
+    const holidayShare = input.holidays.get(key) ?? 0;
+    holidayDays += holidayShare;
+    // An halben Feiertagen zählt nur die andere Hälfte
+    const openShare = 1 - holidayShare;
+    if (absenceDays.has(key)) absenceCount += openShare;
+    else if (bulkFillDays.has(key) && !realWorkDays.has(key))
+      bulkOnly += openShare;
+    else availableDays += openShare;
   }
 
   return {
@@ -266,8 +271,9 @@ export interface ForecastMonth {
   from: string | null;
   to: string | null;
   workDays: number;
+  /** Feiertage auf Arbeitstagen, halbe anteilig */
   holidayDays: number;
-  /** Feiertage auf Arbeitstagen, "YYYY-MM-DD" */
+  /** Feiertage auf Arbeitstagen (auch halbe), "YYYY-MM-DD" */
   holidays: string[];
   /** Geplanter Urlaub/Krank an Soll-Tagen; halbe Tage anteilig */
   absenceDays: number;
@@ -327,7 +333,7 @@ export interface ForecastInput {
   entries: readonly ReportEntry[];
   schedule: WorkSchedule;
   /** Alle Feiertage (offiziell und importiert) – wie im Saldo */
-  holidayKeys: ReadonlySet<string>;
+  holidays: HolidayShares;
   trackingStart: string | null;
   /** Aktueller Saldo (wie /overtime), inklusive heute */
   currentBalance: number;
@@ -350,13 +356,13 @@ function toDateSummary(
 
 export function buildForecast(input: ForecastInput): Forecast {
   const todayKey = input.todayKey ?? berlinTodayKey();
-  const { schedule, holidayKeys } = input;
+  const { schedule, holidays: holidayShares } = input;
   const baseline = computeBaseline({
     todayKey,
     baseMonths: input.baseMonths,
     entries: input.entries,
     schedule,
-    holidayKeys,
+    holidays: holidayShares,
     trackingStart: input.trackingStart,
   });
   const usedFallback = baseline.hoursPerDay === null;
@@ -374,24 +380,28 @@ export function buildForecast(input: ForecastInput): Forecast {
     addLeaveHours(hours, entry);
     plannedHours.set(entry.date, hours);
   }
-  const plannedShares = (key: string) => {
+  const plannedShares = (key: string, openShare: number) => {
     const hours = plannedHours.get(key);
     if (!hours) return { absence: 0, unpaid: 0, overtimeReduction: 0 };
     const daily = schedule.dailyHours;
-    const absence = absenceDayShare(hours.sick, hours.vacation, daily);
+    const absence = Math.min(
+      absenceDayShare(hours.sick, hours.vacation, daily),
+      openShare,
+    );
     const unpaid = Math.min(
       hoursToAbsenceDays(hours.unpaid, daily),
-      1 - absence,
+      openShare - absence,
     );
     const overtimeReduction = Math.min(
       hoursToAbsenceDays(hours.overtimeReduction, daily),
-      1 - absence - unpaid,
+      openShare - absence - unpaid,
     );
     return { absence, unpaid, overtimeReduction };
   };
 
-  // Rest von heute: nur an einem verfügbaren Arbeitstag (kein Feiertag,
-  // keine Abwesenheit). Arbeit zählt wie im Saldo, je Eintrag gerundet.
+  // Rest von heute: nur an einem verfügbaren Arbeitstag (kein ganzer Feiertag,
+  // keine Abwesenheit), am halben Feiertag für die andere Hälfte. Arbeit zählt
+  // wie im Saldo, je Eintrag gerundet.
   let todayWork = 0;
   let todayAbsent = false;
   for (const entry of input.entries) {
@@ -399,13 +409,11 @@ export function buildForecast(input: ForecastInput): Forecast {
     if (isLeave(entry)) todayAbsent ||= entry.hours > 0;
     else if (isWorkEntry(entry)) todayWork += roundToQuarterHour(entry.hours);
   }
-  const todayAvailable =
-    schedule.workDays.includes(weekdayOfKey(todayKey)) &&
-    !holidayKeys.has(todayKey) &&
-    !todayAbsent;
-  const todayRemaining = todayAvailable
-    ? Math.max(0, hoursPerDay - todayWork)
-    : 0;
+  const todayOpenShare =
+    schedule.workDays.includes(weekdayOfKey(todayKey)) && !todayAbsent
+      ? 1 - (holidayShares.get(todayKey) ?? 0)
+      : 0;
+  const todayRemaining = Math.max(0, hoursPerDay * todayOpenShare - todayWork);
 
   const tomorrow = shiftDateKey(todayKey, 1);
   let balance = input.currentBalance;
@@ -419,6 +427,7 @@ export function buildForecast(input: ForecastInput): Forecast {
     const hasDays = from <= lastKey;
 
     let workDays = 0;
+    let holidayDays = 0;
     let absenceDays = 0;
     let unpaidDays = 0;
     let overtimeReductionDays = 0;
@@ -427,22 +436,17 @@ export function buildForecast(input: ForecastInput): Forecast {
       for (const key of dateKeysBetween(from, lastKey)) {
         if (!schedule.workDays.includes(weekdayOfKey(key))) continue;
         workDays++;
-        if (holidayKeys.has(key)) {
-          holidays.push(key);
-          continue;
-        }
-        const shares = plannedShares(key);
+        const holidayShare = holidayShares.get(key) ?? 0;
+        if (holidayShare > 0) holidays.push(key);
+        holidayDays += holidayShare;
+        const shares = plannedShares(key, 1 - holidayShare);
         absenceDays += shares.absence;
         unpaidDays += shares.unpaid;
         overtimeReductionDays += shares.overtimeReduction;
       }
     }
     const availableDays =
-      workDays -
-      holidays.length -
-      absenceDays -
-      unpaidDays -
-      overtimeReductionDays;
+      workDays - holidayDays - absenceDays - unpaidDays - overtimeReductionDays;
     const todayRemainingHours = isCurrent ? todayRemaining : 0;
     // Überstundenabbau-Tage behalten ihr Soll, ohne erwartete Arbeit
     const targetHours =
@@ -463,7 +467,7 @@ export function buildForecast(input: ForecastInput): Forecast {
             from: start,
             to: todayKey,
             schedule,
-            holidayKeys,
+            holidays: holidayShares,
           }),
           start,
           todayKey,
@@ -477,7 +481,7 @@ export function buildForecast(input: ForecastInput): Forecast {
       from: hasDays ? from : null,
       to: hasDays ? lastKey : null,
       workDays,
-      holidayDays: holidays.length,
+      holidayDays,
       holidays,
       absenceDays,
       unpaidDays,

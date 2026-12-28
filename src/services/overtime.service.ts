@@ -11,6 +11,7 @@ import {
   shiftDateKey,
   yearsOfRange,
 } from "@/lib/dates";
+import { buildHolidayShares, type HolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
 import { splitHoursByBillingClass } from "@/lib/reports/billing";
 import {
@@ -160,21 +161,22 @@ export class OvertimeService {
    * importierte HOLIDAY-Einträge. Ist der Dienst nicht erreichbar, bleiben
    * nur die importierten (der Dienst meldet das selbst im Log).
    */
-  private async loadHolidayKeys(
+  private async loadHolidayShares(
     fromKey: string,
     toKey: string,
     entries: readonly ReportEntry[],
-  ): Promise<{ keys: Set<string>; unavailable: boolean }> {
-    const keys = new Set<string>();
-    if (fromKey > toKey) return { keys, unavailable: false };
+    dailyHours: number,
+  ): Promise<{ shares: HolidayShares; unavailable: boolean }> {
+    if (fromKey > toKey) return { shares: new Map(), unavailable: false };
     const official = await loadOfficialHolidays(yearsOfRange(fromKey, toKey));
-    for (const key of Object.keys(official.names)) {
-      if (key >= fromKey && key <= toKey) keys.add(key);
-    }
-    for (const entry of entries) {
-      if (entry.type === "HOLIDAY") keys.add(entry.date);
-    }
-    return { keys, unavailable: official.unavailableYears.length > 0 };
+    const shares = buildHolidayShares({
+      officialKeys: Object.keys(official.names).filter(
+        (key) => key >= fromKey && key <= toKey,
+      ),
+      imported: entries.filter((entry) => entry.type === "HOLIDAY"),
+      dailyHours,
+    });
+    return { shares, unavailable: official.unavailableYears.length > 0 };
   }
 
   private scheduleOf(settings: {
@@ -242,7 +244,12 @@ export class OvertimeService {
           })
         : [];
     const entries = rows.map(toReportEntry);
-    const holidays = await this.loadHolidayKeys(fromKey, toKey, entries);
+    const holidays = await this.loadHolidayShares(
+      fromKey,
+      toKey,
+      entries,
+      settings.dailyHours,
+    );
 
     // Dieselbe Tagesregel wie Jahresübersicht und Prognose: Soll an
     // Arbeitstagen ohne Feiertag, Arbeit je Eintrag gerundet, Urlaub/Krank je
@@ -251,7 +258,7 @@ export class OvertimeService {
       from: fromKey,
       to: toKey,
       schedule: this.scheduleOf(settings),
-      holidayKeys: holidays.keys,
+      holidays: holidays.shares,
     });
     const actualHours = summary.actualHours;
     const targetHours = summary.targetHours;
@@ -315,10 +322,11 @@ export class OvertimeService {
     });
 
     const reportEntries = entries.map(toReportEntry);
-    const holidays = await this.loadHolidayKeys(
+    const holidays = await this.loadHolidayShares(
       range.firstKey,
       range.lastKey,
       reportEntries,
+      settings.dailyHours,
     );
     const schedule = this.scheduleOf(settings);
 
@@ -339,7 +347,7 @@ export class OvertimeService {
         from: dateKey,
         to: dateKey,
         schedule,
-        holidayKeys: holidays.keys,
+        holidays: holidays.shares,
       });
       // Gutschrift wie im Abwesenheiten-Bericht verteilt: Krankheit vor
       // Urlaub; unbezahlte Stunden mindern das Soll wie in summarizeRange
@@ -351,26 +359,28 @@ export class OvertimeService {
       const dayTarget = dayTargetHours(
         dateKey,
         schedule,
-        holidays.keys,
+        holidays.shares,
         unpaid,
       );
       const sick = absenceCreditHours(sumOf("SICK"), dayTarget);
       const vacation = absenceCreditHours(sumOf("VACATION"), dayTarget - sick);
-      const isHoliday = holidays.keys.has(dateKey);
+      const holidayShare = holidays.shares.get(dateKey) ?? 0;
 
       entryTypes.work += day.workHours;
       entryTypes.sick += sick;
       entryTypes.vacation += vacation;
-      // Feiertag an einem Arbeitstag: das entfallene Tagessoll
-      if (day.holidayDays > 0) entryTypes.holiday += schedule.dailyHours;
+      // Feiertag an einem Arbeitstag: das entfallene (halbe) Tagessoll
+      entryTypes.holiday += day.holidayDays * schedule.dailyHours;
 
       let primaryType: EntryType = EntryType.WORK;
-      if (isHoliday) primaryType = EntryType.HOLIDAY;
+      if (holidayShare >= 1) primaryType = EntryType.HOLIDAY;
       else if (sick > 0) primaryType = EntryType.SICK;
       else if (vacation > 0) primaryType = EntryType.VACATION;
       else if (day.unpaidDays > 0) primaryType = EntryType.UNPAID_LEAVE;
       else if (day.overtimeReductionDays > 0)
         primaryType = EntryType.OVERTIME_REDUCTION;
+      else if (holidayShare > 0 && day.workHours === 0)
+        primaryType = EntryType.HOLIDAY;
 
       totalHours += day.actualHours;
       targetHours += day.targetHours;
@@ -452,16 +462,17 @@ export class OvertimeService {
       ? this.scheduleOf(settings)
       : { workDays: [1, 2, 3, 4, 5], dailyHours: this.DEFAULT_DAILY_HOURS };
     const reportEntries = entries.map(toReportEntry);
-    const holidays = await this.loadHolidayKeys(
+    const holidays = await this.loadHolidayShares(
       range.firstKey,
       range.lastKey,
       reportEntries,
+      schedule.dailyHours,
     );
     const summary = summarizeRange(reportEntries, {
       from: range.firstKey,
       to: range.lastKey,
       schedule,
-      holidayKeys: holidays.keys,
+      holidays: holidays.shares,
     });
     const totalHours = summary.actualHours;
     const targetHours = summary.targetHours;

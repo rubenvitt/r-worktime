@@ -4,6 +4,7 @@
 import { EntryType } from "@prisma/client";
 import { excludeAdjustmentFilter, findAdjustmentEntry } from "@/lib/adjustment";
 import { berlinDayStart, dateKeyFromDbDate, shiftDateKey } from "@/lib/dates";
+import { buildHolidayShares, type HolidayShares } from "@/lib/holiday-share";
 import { prisma } from "@/lib/prisma";
 import type {
   ReportEntry,
@@ -106,7 +107,7 @@ export {
 
 export interface HolidayData {
   /** Offizielle und importierte Feiertage – mindern an Arbeitstagen das Soll */
-  allKeys: Set<string>;
+  shares: HolidayShares;
   /** Datum → Name */
   names: Record<string, string>;
   /** Jahre, für die der Feiertags-Dienst nicht erreichbar war (nur Import zählt) */
@@ -116,10 +117,12 @@ export interface HolidayData {
 export async function loadHolidays(
   userId: string,
   years: number[],
+  /** Tagessoll: entscheidet, ob ein HOLIDAY-Eintrag ganz oder halb zählt */
+  dailyHours: number,
 ): Promise<HolidayData> {
   const sortedYears = [...new Set(years)].sort((a, b) => a - b);
   if (sortedYears.length === 0) {
-    return { allKeys: new Set(), names: {}, unavailableYears: [] };
+    return { shares: new Map(), names: {}, unavailableYears: [] };
   }
 
   const first = sortedYears[0];
@@ -134,24 +137,27 @@ export async function loadHolidays(
           lte: berlinDayStart(`${last}-12-31`),
         },
       },
-      select: { date: true, description: true },
+      select: { date: true, description: true, duration: true },
     }),
     loadOfficialHolidays(sortedYears),
   ]);
 
-  const allKeys = new Set<string>();
-  const names: Record<string, string> = {};
-  for (const [key, name] of Object.entries(official.names)) {
-    allKeys.add(key);
-    names[key] = name;
-  }
+  const names: Record<string, string> = { ...official.names };
   for (const row of imported) {
     const key = dateKeyFromDbDate(row.date);
-    allKeys.add(key);
     names[key] ??= row.description || "Feiertag";
   }
 
-  return { allKeys, names, unavailableYears: official.unavailableYears };
+  const shares = buildHolidayShares({
+    officialKeys: Object.keys(official.names),
+    imported: imported.map((row) => ({
+      date: dateKeyFromDbDate(row.date),
+      hours: Number(row.duration),
+    })),
+    dailyHours,
+  });
+
+  return { shares, names, unavailableYears: official.unavailableYears };
 }
 
 /** Aktueller Saldo – dieselbe Quelle wie /overtime. */

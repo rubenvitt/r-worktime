@@ -185,7 +185,12 @@ describe("planAbsenceRange", () => {
         to: "2026-10-09",
         officialHolidays: { "2026-10-03": "Tag der Deutschen Einheit" },
         existingEntries: [
-          { date: "2026-10-06", type: "HOLIDAY", description: "Betriebsfeier" },
+          {
+            date: "2026-10-06",
+            type: "HOLIDAY",
+            description: "Betriebsfeier",
+            hours: 8,
+          },
         ],
       }),
     );
@@ -201,9 +206,19 @@ describe("planAbsenceRange", () => {
     const plan = planAbsenceRange(
       input({
         existingEntries: [
-          { date: "2026-10-06", type: "VACATION", description: "Urlaub" },
-          { date: "2026-10-07", type: "SICK", description: null },
-          { date: "2026-10-08", type: "WORK", description: "Projekt" },
+          {
+            date: "2026-10-06",
+            type: "VACATION",
+            description: "Urlaub",
+            hours: 8,
+          },
+          { date: "2026-10-07", type: "SICK", description: null, hours: 8 },
+          {
+            date: "2026-10-08",
+            type: "WORK",
+            description: "Projekt",
+            hours: 8,
+          },
         ],
       }),
     );
@@ -223,8 +238,18 @@ describe("planAbsenceRange", () => {
     const plan = planAbsenceRange(
       input({
         existingEntries: [
-          { date: "2026-10-06", type: "OVERTIME_REDUCTION", description: null },
-          { date: "2026-10-07", type: "UNPAID_LEAVE", description: null },
+          {
+            date: "2026-10-06",
+            type: "OVERTIME_REDUCTION",
+            description: null,
+            hours: 8,
+          },
+          {
+            date: "2026-10-07",
+            type: "UNPAID_LEAVE",
+            description: null,
+            hours: 8,
+          },
         ],
       }),
     );
@@ -337,5 +362,40 @@ describe("absenceDescription", () => {
     expect(absenceDescription("VACATION")).toBe("Urlaub");
     expect(absenceDescription("SICK", "  ")).toBe("Krankheit");
     expect(absenceDescription("VACATION", "Ostsee")).toBe("Urlaub - Ostsee");
+  });
+});
+
+describe("planAbsenceRange (halber Feiertag)", () => {
+  const christmas = (halfDay: boolean, from = "2026-12-23") =>
+    planAbsenceRange(
+      input({
+        from,
+        to: "2026-12-24",
+        halfDay,
+        existingEntries: [
+          {
+            date: "2026-12-24",
+            type: "HOLIDAY",
+            description: "Heiligabend",
+            hours: 4,
+          },
+        ],
+      }),
+    );
+
+  it("plant am halben Feiertag nur die andere Hälfte", () => {
+    const plan = christmas(false);
+    expect(plan.days.map((d) => [d.date, d.hours])).toEqual([
+      ["2026-12-23", 8],
+      ["2026-12-24", 4],
+    ]);
+    expect(plan.days[1].endTime).toEqual(new Date("2026-12-24T12:00:00.000Z"));
+    expect(plan.skipped).toEqual([]);
+    expect(plan.totalHours).toBe(12);
+  });
+
+  it("legt einen halben Urlaubstag neben den halben Feiertag", () => {
+    const plan = christmas(true, "2026-12-24");
+    expect(plan.days.map((d) => d.hours)).toEqual([4]);
   });
 });

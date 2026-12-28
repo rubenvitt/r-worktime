@@ -452,3 +452,57 @@ describe("calculateMonthlyStatistics (Soll)", () => {
     expect(stats.totalHours).toBe(8);
   });
 });
+
+describe("halber Feiertag", () => {
+  beforeEach(() => {
+    overtimeService.invalidateCache("u1");
+    prismaMock.userSettings.findUnique.mockResolvedValue({
+      weeklyWorkHours: new Prisma.Decimal(40),
+      workDays: [1, 2, 3, 4, 5],
+    });
+    prismaMock.timeEntry.findMany.mockReset();
+    prismaMock.timeEntry.findFirst.mockReset();
+    prismaMock.timeEntry.findFirst.mockResolvedValue(null);
+  });
+
+  const balanceOf = (rows: ReturnType<typeof entry>[]) => {
+    serveEntries(rows);
+    return overtimeService.calculateBalance({
+      userId: "u1",
+      startDate: new Date("2025-12-24T00:00:00.000Z"),
+      endDate: new Date("2025-12-24T00:00:00.000Z"),
+    });
+  };
+
+  it("hält den Saldo mit halbem Urlaubstag bei 0", async () => {
+    const balance = await balanceOf([
+      entry("2025-12-24", 4, "HOLIDAY"),
+      entry("2025-12-24", 4, "VACATION"),
+    ]);
+    expect(balance.balance).toBe(0);
+  });
+
+  it("kostet ohne weiteren Eintrag ein halbes Tagessoll", async () => {
+    const balance = await balanceOf([entry("2025-12-24", 4, "HOLIDAY")]);
+    expect(balance.balance).toBe(-4);
+  });
+
+  it("weist in der Woche nur die halben Feiertagsstunden aus", async () => {
+    serveEntries([
+      entry("2025-12-24", 4, "HOLIDAY"),
+      entry("2025-12-24", 4, "VACATION"),
+    ]);
+    const stats = await overtimeService.calculateWeeklyStatistics(
+      "u1",
+      2025,
+      52,
+    );
+    expect(stats.entryTypes.holiday).toBe(4);
+    expect(stats.entryTypes.vacation).toBe(4);
+    expect(stats.dailyBreakdown[2]).toMatchObject({
+      targetHours: 4,
+      overtimeHours: 0,
+      entryType: "VACATION",
+    });
+  });
+});

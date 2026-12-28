@@ -10,7 +10,12 @@ import {
 // Oktober 2026: Sa 03.10. Tag der Deutschen Einheit, Mo 05.10. bis Fr 09.10.
 const ctx = {
   workDays: [1, 2, 3, 4, 5],
-  holidays: new Set(["2026-10-03", "2026-12-25", "2026-12-26", "2027-01-01"]),
+  holidays: new Map([
+    ["2026-10-03", 1],
+    ["2026-12-25", 1],
+    ["2026-12-26", 1],
+    ["2027-01-01", 1],
+  ]),
   dailyHours: 8,
   todayKey: "2026-10-11",
 };
@@ -283,5 +288,30 @@ describe("buildAbsenceBlocks", () => {
       looseEntries: [entry("2026-08-03")],
     });
     expect(blocks.map((b) => b.from)).toEqual(["2026-08-03", "2026-10-05"]);
+  });
+});
+
+describe("halber Feiertag", () => {
+  const half = {
+    ...ctx,
+    holidays: new Map([...ctx.holidays, ["2026-12-24", 0.5] as const]),
+  };
+
+  it("zählt in Abwesenheiten nur die andere Hälfte", () => {
+    expect(countAbsenceDays("2026-12-23", "2026-12-24", false, half)).toBe(1.5);
+    expect(countAbsenceDays("2026-12-24", "2026-12-24", true, half)).toBe(0.5);
+  });
+
+  it("zählt bei losen Einträgen höchstens die andere Hälfte", () => {
+    const [block] = buildAbsenceBlocks({
+      ...half,
+      absences: [],
+      looseEntries: [entry("2026-12-23"), entry("2026-12-24")],
+    });
+    expect(block).toMatchObject({
+      from: "2026-12-23",
+      to: "2026-12-24",
+      days: 1.5,
+    });
   });
 });

@@ -128,7 +128,9 @@ function MonthRow({
           {formatDecimal(month.availableDays)} von {month.workDays} Tagen
         </span>
         {month.holidayDays > 0 ? (
-          <span title={holidayTitle}>Feiertage: {month.holidayDays}</span>
+          <span title={holidayTitle}>
+            Feiertage: {formatDecimal(month.holidayDays)}
+          </span>
         ) : null}
         {month.absenceDays > 0 ? (
           <span>Urlaub/Krank: {formatDecimal(month.absenceDays)}</span>
@@ -163,7 +165,7 @@ function MonthRow({
         className="num hidden text-right text-muted-foreground md:block"
         title={holidayTitle || undefined}
       >
-        {month.holidayDays || "–"}
+        {month.holidayDays ? formatDecimal(month.holidayDays) : "–"}
         {month.absenceDays ? ` · ${formatDecimal(month.absenceDays)}` : ""}
         {month.unpaidDays + month.overtimeReductionDays > 0 ? (
           <span
@@ -347,7 +349,7 @@ export function ForecastSection({ data }: { data: ForecastResponse }) {
       <Panel>
         <PanelHeader
           title="Monate"
-          meta={`Feiertage: ${totals.holidayDays} · geplanter Urlaub/Krank: ${formatDecimal(totals.absenceDays)}${totals.unpaidDays > 0 ? ` · unbezahlt: ${formatDecimal(totals.unpaidDays)}` : ""}${totals.overtimeReductionDays > 0 ? ` · Überstundenabbau: ${formatDecimal(totals.overtimeReductionDays)}` : ""}`}
+          meta={`Feiertage: ${formatDecimal(totals.holidayDays)} · geplanter Urlaub/Krank: ${formatDecimal(totals.absenceDays)}${totals.unpaidDays > 0 ? ` · unbezahlt: ${formatDecimal(totals.unpaidDays)}` : ""}${totals.overtimeReductionDays > 0 ? ` · Überstundenabbau: ${formatDecimal(totals.overtimeReductionDays)}` : ""}`}
         />
         <div
           className={cn(
