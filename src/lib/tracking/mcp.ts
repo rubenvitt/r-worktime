@@ -58,6 +58,9 @@ const tripClassifySchema = z
 const TIMES_HINT =
   "Zeiten als ISO 8601 mit Offset, z. B. 2026-12-04T09:00:00+01:00. Projektpfade mit ' ▸ ' getrennt, z. B. 'Ehrenamt ▸ DRK'. Pfade unter einer Arbeits-Wurzel (Standard 'Work') zählen als Arbeitszeit und für Überstunden, alles andere ist private Zeit.";
 
+const OVERLAP_HINT =
+  "Überschneidet sich der Eintrag mit vorhandenen, wird er trotzdem gespeichert; die Antwort nennt sie dann in overlaps (id, kind, start, end, title, projectPath, overlapMinutes) und warning (Hinweistext für den Nutzer, sonst null). Den Hinweis weitergeben.";
+
 const TOOLS: Tool[] = [
   {
     name: "context_read",
@@ -84,14 +87,14 @@ const TOOLS: Tool[] = [
   },
   {
     name: "time_entry_create",
-    description: `Legt einen Zeiteintrag an. ${TIMES_HINT} billingStatus (billable|not_billable) gilt nur für Arbeit.`,
+    description: `Legt einen Zeiteintrag an. ${TIMES_HINT} billingStatus (billable|not_billable) gilt nur für Arbeit. ${OVERLAP_HINT}`,
     schema: entryInputSchema,
     run: (userId, input: z.infer<typeof entryInputSchema>) =>
       createEntry(userId, input),
   },
   {
     name: "time_entry_update",
-    description: `Ändert einen selbst angelegten Eintrag; nur übergebene Felder ändern sich, die ID bleibt. Importierte oder abgeglichene Einträge lassen sich nicht ändern. ${TIMES_HINT}`,
+    description: `Ändert einen selbst angelegten Eintrag; nur übergebene Felder ändern sich, die ID bleibt. Importierte oder abgeglichene Einträge lassen sich nicht ändern. ${TIMES_HINT} ${OVERLAP_HINT}`,
     schema: entryPatchSchema.extend(idSchema.shape),
     run: (
       userId,
@@ -110,7 +113,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "timer_start",
-    description: `Startet einen Timer ab jetzt. Ein laufender Timer wird vorher gestoppt und als Eintrag gespeichert. ${TIMES_HINT}`,
+    description: `Startet einen Timer ab jetzt. Ein laufender Timer wird vorher gestoppt und als Eintrag gespeichert (stoppedEntry). Liegt der Start in einem vorhandenen Eintrag, nennt die Antwort ihn in overlaps und warning. ${TIMES_HINT}`,
     schema: timerInputSchema,
     run: (userId, input: z.infer<typeof timerInputSchema>) =>
       startTimer(userId, input),
@@ -118,7 +121,7 @@ const TOOLS: Tool[] = [
   {
     name: "timer_stop",
     description:
-      "Stoppt den laufenden Timer und speichert ihn als Eintrag (unter einer Minute wird nichts gespeichert). Optional end (ISO mit Offset) für ein abweichendes Ende, z. B. bei einem vergessenen Timer, oder discard: true zum Verwerfen ohne Eintrag.",
+      "Stoppt den laufenden Timer und speichert ihn als Eintrag (unter einer Minute wird nichts gespeichert). Optional end (ISO mit Offset) für ein abweichendes Ende, z. B. bei einem vergessenen Timer, oder discard: true zum Verwerfen ohne Eintrag. Der gespeicherte Eintrag trägt overlaps und warning wie bei time_entry_create.",
     schema: timerStopSchema,
     run: (userId, options: z.infer<typeof timerStopSchema>) =>
       stopTimer(userId, options),
@@ -183,7 +186,7 @@ const TOOLS: Tool[] = [
   {
     name: "time_summary",
     description:
-      "Summen in Minuten zwischen zwei Berlin-Kalendertagen (inklusive): gesamt, Arbeit/privat, pro oberster Projektebene und pro Projekt.",
+      "Summen in Minuten zwischen zwei Berlin-Kalendertagen (inklusive): gesamt, Arbeit/privat, pro oberster Projektebene und pro Projekt. Überlappende Einträge: totalMinutes zählt jede Minute nur einmal, byKind/byTopLevel/byProject behalten die vollen Minuten jedes Eintrags; die doppelt gezählten Minuten stehen in overlapMinutes.",
     schema: rangeSchema,
     run: async (userId, { from, to }: z.infer<typeof rangeSchema>) => ({
       from,

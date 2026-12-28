@@ -20,6 +20,7 @@ import type {
 import type {
   ProjectInfo,
   RunningTimerView,
+  SavedEntry,
   TrackedEntry,
 } from "@/services/tracking.service";
 
@@ -199,13 +200,16 @@ export interface EntryFormInput {
 
 export function useStartTimer() {
   return useTrackingMutation((input: Omit<EntryFormInput, "start" | "end">) =>
-    request("/api/tracking/timer", json("POST", input)),
+    request<{ warning: string | null }>(
+      "/api/tracking/timer",
+      json("POST", input),
+    ),
   );
 }
 
 export function useStopTimer() {
   return useTrackingMutation((options?: { discard?: boolean }) =>
-    request<{ entry: TrackedEntry | null }>(
+    request<{ entry: SavedEntry | null }>(
       options?.discard
         ? "/api/tracking/timer?discard=1"
         : "/api/tracking/timer",
@@ -216,7 +220,7 @@ export function useStopTimer() {
 
 export function useCreateEntry() {
   return useTrackingMutation((input: EntryFormInput) =>
-    request<TrackedEntry>("/api/tracking/entries", json("POST", input)),
+    request<SavedEntry>("/api/tracking/entries", json("POST", input)),
   );
 }
 

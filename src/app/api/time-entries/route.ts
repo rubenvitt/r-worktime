@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { overtimeService } from "@/services/overtime.service";
 import { pushPendingSickEntriesNow } from "@/services/sick-timing.service";
+import { overlapNotice } from "@/services/tracking.service";
 import { EntryType } from "@/types/database";
 
 export async function GET(request: NextRequest) {
@@ -226,7 +227,13 @@ export async function POST(request: NextRequest) {
       await pushPendingSickEntriesNow(session.user.id);
     }
 
-    return NextResponse.json(newEntry, { status: 201 });
+    const notice = await overlapNotice(
+      session.user.id,
+      newEntry.startTime,
+      newEntry.endTime,
+      newEntry.id,
+    );
+    return NextResponse.json({ ...newEntry, ...notice }, { status: 201 });
   } catch (error) {
     console.error("Error creating time entry:", error);
     return NextResponse.json(

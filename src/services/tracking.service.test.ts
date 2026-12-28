@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     },
     timeEntry: {
       findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async (): Promise<object[]> => []),
       create: vi.fn(async (args: { data: object }) => ({
         id: "w1",
         ...args.data,
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => ({
     },
     personalEntry: {
       findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async (): Promise<object[]> => []),
       create: vi.fn(async (args: { data: object }) => ({
         id: "p1",
         ...args.data,
@@ -231,5 +233,63 @@ describe("tracking.service", () => {
     });
     expect(data).not.toHaveProperty("duration");
     expect(mocks.prisma.personalEntry.create).not.toHaveBeenCalled();
+  });
+
+  it("meldet Überschneidungen beim Anlegen, ohne zu blockieren", async () => {
+    mocks.prisma.timeEntry.findMany.mockResolvedValueOnce([
+      {
+        id: "w7",
+        startTime: new Date("2026-12-07T13:45:00Z"),
+        endTime: new Date("2026-12-07T15:30:00Z"),
+        title: "EHUB",
+        notes: null,
+        description: "EHUB",
+        projectPath: "Work ▸ SEW",
+      },
+    ]);
+    const entry = await createEntry("u1", {
+      start: "2026-12-07T15:06:00+01:00",
+      end: "2026-12-07T17:02:00+01:00",
+      projectPath: "Personal ▸ Flammen",
+      title: "Flamme",
+      notes: null,
+    });
+    expect(entry.kind).toBe("personal");
+    expect(entry.overlaps).toEqual([
+      expect.objectContaining({ id: "w7", kind: "work", overlapMinutes: 84 }),
+    ]);
+    expect(entry.warning).toContain("14:45–16:30 EHUB (Arbeit)");
+    // Der neue Eintrag selbst zählt nicht als Überschneidung
+    const [[{ where }]] = mocks.prisma.personalEntry.findMany.mock
+      .calls as unknown as [[{ where: Record<string, unknown> }]];
+    expect(where).toMatchObject({ userId: "u1", id: { not: "p1" } });
+  });
+
+  it("meldet ohne Überschneidung keinen Hinweis", async () => {
+    const entry = await createEntry("u1", {
+      start: "2026-01-05T19:00:00+01:00",
+      end: "2026-01-05T20:00:00+01:00",
+      ...EMPTY,
+    });
+    expect(entry).toMatchObject({ overlaps: [], warning: null });
+  });
+
+  it("warnt beim Timerstart in einem vorhandenen Eintrag", async () => {
+    const now = new Date("2026-12-07T14:00:00Z");
+    mocks.prisma.runningTimer.findUnique.mockResolvedValueOnce(null);
+    mocks.prisma.timeEntry.findMany.mockResolvedValueOnce([
+      {
+        id: "w7",
+        startTime: new Date("2026-12-07T13:45:00Z"),
+        endTime: new Date("2026-12-07T15:30:00Z"),
+        title: "EHUB",
+        notes: null,
+        description: null,
+        projectPath: null,
+      },
+    ]);
+    const result = await startTimer("u1", EMPTY, now);
+    expect(result.overlaps.map((o) => o.id)).toEqual(["w7"]);
+    expect(result.warning).toMatch(/^Der Timer läuft parallel zu 14:45–16:30/);
   });
 });

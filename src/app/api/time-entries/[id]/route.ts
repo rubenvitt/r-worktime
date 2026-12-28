@@ -6,6 +6,7 @@ import { keepExactTimes, manualEditOverrides } from "@/lib/manual-edit";
 import { prisma } from "@/lib/prisma";
 import { overtimeService } from "@/services/overtime.service";
 import { deleteOwnTimingEntries } from "@/services/timing-entries.service";
+import { overlapNotice } from "@/services/tracking.service";
 import { EntryType } from "@/types/database";
 
 export async function DELETE(
@@ -179,7 +180,13 @@ export async function PUT(
     // Invalidiere Overtime Cache nach Update
     overtimeService.invalidateCache(session.user.id);
 
-    return NextResponse.json(updatedEntry);
+    const notice = await overlapNotice(
+      userId,
+      updatedEntry.startTime,
+      updatedEntry.endTime,
+      id,
+    );
+    return NextResponse.json({ ...updatedEntry, ...notice });
   } catch (error) {
     console.error("Error updating time entry:", error);
     return NextResponse.json(
