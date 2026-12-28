@@ -301,6 +301,7 @@ export function WeekView({ year, week }: WeekViewProps) {
             ) : (
               <Panel>
                 <EmptyState
+                  figure="drawer"
                   title={
                     isFuture
                       ? `Für KW ${week} gibt es noch keine Einträge.`

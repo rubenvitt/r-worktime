@@ -382,6 +382,10 @@ src/
 └── types/        # TypeScript Definitionen
 ```
 
+## Drittsoftware
+
+Die Linienfiguren in den Leerzuständen stammen aus [hairline](https://hairline.lucasmarkes.com) von Lucas Marques (MIT-Lizenz). Der Lizenztext wird mit der App ausgeliefert: [`public/third-party-notices.txt`](public/third-party-notices.txt), im Betrieb unter `/third-party-notices.txt`.
+
 ---
 
 **Status:** In aktiver Entwicklung

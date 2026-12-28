@@ -183,6 +183,7 @@ function ReportBody({ data }: { data: ProjectsReportResponse }) {
           <ProjectTree tree={tree} />
         ) : (
           <EmptyState
+            figure="hub"
             title={`Keine Arbeitszeit ${periodPhrase(data.period)}`}
             description="Für diesen Zeitraum gibt es keine Arbeitseinträge. Wähle einen anderen Zeitraum oder synchronisiere Timing."
           />
@@ -204,6 +205,7 @@ function ReportBody({ data }: { data: ProjectsReportResponse }) {
             <ProjectTrendChart trend={trend} />
           ) : (
             <EmptyState
+              figure="plot"
               className="px-0 py-6"
               title="Kein Verlauf"
               description={`In den zwölf Monaten bis ${formatMonth(lastMonth)} gibt es keine Arbeitseinträge.`}

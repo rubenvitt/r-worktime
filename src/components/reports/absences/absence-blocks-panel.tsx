@@ -131,6 +131,7 @@ export function AbsenceBlocksPanel({ year }: { year: number }) {
             />
           ) : (
             <EmptyState
+              figure="rail"
               title={`Keine Abwesenheiten in ${data?.year ?? year}`}
               description="Urlaub aus Timewarp, aus „Abwesenheit eintragen“ und aus Timing erscheint hier als Block. Krankheit und Feiertage zählen oben mit."
             />

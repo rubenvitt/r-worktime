@@ -576,6 +576,7 @@ export function TripsPanel({
       />
       {!trips || trips.length === 0 ? (
         <EmptyState
+          figure="router"
           title="Noch keine Fahrten"
           description="Sobald Skoda oder das iPhone verbunden ist, erscheinen hier die erkannten Fahrten und Reisen."
         />

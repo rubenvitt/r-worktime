@@ -210,3 +210,18 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+
+/* hairline-Figuren (Leerzustände): Farben aus dem Theme, hell und dunkel.
+   Die Platten sind gefüllt, darum muss --hairline-plate der Fläche darunter
+   entsprechen; Leerzustände stehen in Panels (bg-card). */
+.hairline-figure {
+  --hairline-plate: var(--card);
+  --hairline-hi: var(--foreground);
+  --hairline-edge: color-mix(
+    in oklch,
+    var(--muted-foreground) 75%,
+    var(--card)
+  );
+  --hairline-mid: color-mix(in oklch, var(--muted-foreground) 45%, var(--card));
+  --hairline-lo: color-mix(in oklch, var(--muted-foreground) 22%, var(--card));
+}

@@ -594,7 +594,7 @@ function DayEntries({ day }: { day: string }) {
           onRetry={() => refetch()}
         />
       ) : isLoading ? null : !entries?.length ? (
-        <EmptyState title="Noch nichts erfasst" />
+        <EmptyState figure="drawer" title="Noch nichts erfasst" />
       ) : (
         <ul className="divide-y">
           {entries.map((entry) => (

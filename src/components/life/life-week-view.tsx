@@ -125,6 +125,7 @@ export function LifeWeekView({ year, week }: { year: number; week: number }) {
           {data.minutes === 0 && data.areas.length === 0 && unrecorded === 0 ? (
             <Panel>
               <EmptyState
+                figure="terrain"
                 title="Keine Zeit in dieser Woche"
                 description="Erfasste Arbeit und private Einträge erscheinen hier nach Lebensbereich."
                 action={

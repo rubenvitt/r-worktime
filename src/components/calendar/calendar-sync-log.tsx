@@ -112,6 +112,7 @@ export function CalendarSyncLogList({
   if (logs.length === 0) {
     return (
       <EmptyState
+        figure="terminal"
         title="Noch keine Läufe."
         description="Nach dem ersten Abgleich steht hier, was angelegt, verknüpft oder gelöscht wurde."
       />

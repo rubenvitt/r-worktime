@@ -164,6 +164,7 @@ export function BillingView() {
         {empty ? (
           <Panel>
             <EmptyState
+              figure="basket"
               title={`Keine Arbeitszeit in ${label}`}
               description="Für diesen Zeitraum gibt es keine Arbeitseinträge. Wähle einen anderen Zeitraum oder synchronisiere Timing."
             />
