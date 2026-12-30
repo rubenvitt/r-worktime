@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { berlinWallClock } from "@/lib/absence-range";
+import { dayShareLabel } from "@/lib/absences/day-property";
 import { berlinTodayKey, shiftDateKey } from "@/lib/dates";
 import { clock, formatDuration, formatTimeRange } from "@/lib/format";
 
@@ -600,7 +601,9 @@ function DayEntries({ day }: { day: string }) {
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-center gap-3 px-4 py-3">
               <div className="w-24 shrink-0 text-[13px] tabular-nums text-muted-foreground">
-                {formatTimeRange(entry.start, entry.end)}
+                {entry.allDay
+                  ? dayShareLabel(entry.dayShare ?? 1)
+                  : formatTimeRange(entry.start, entry.end)}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">
@@ -612,7 +615,7 @@ function DayEntries({ day }: { day: string }) {
                 </p>
               </div>
               <div className="text-sm tabular-nums">
-                {formatDuration(entry.minutes)}
+                {entry.allDay ? null : formatDuration(entry.minutes)}
               </div>
               {entry.source === "MANUAL" ? (
                 <Button

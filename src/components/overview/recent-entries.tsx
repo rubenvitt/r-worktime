@@ -9,6 +9,7 @@ import { Panel, PanelBody, PanelHeader } from "@/components/app/panel";
 import { SkeletonRows } from "@/components/app/skeletons";
 import { EntryTypeBadge } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
+import { isDayPropertyType } from "@/lib/absences/day-property";
 import { dateKeyFromDbDate } from "@/lib/dates";
 import {
   formatDateShort,
@@ -114,7 +115,9 @@ export function RecentEntries({ className }: { className?: string }) {
                   <span className="num text-muted-foreground">
                     {isAdjustment
                       ? "—"
-                      : formatTimeRange(entry.startTime, entry.endTime)}
+                      : isDayPropertyType(entry.type)
+                        ? "ganztägig"
+                        : formatTimeRange(entry.startTime, entry.endTime)}
                   </span>
                   <span className="col-span-3 row-start-2 flex min-w-0 items-center gap-2 sm:col-span-1 sm:row-start-auto">
                     <span

@@ -5,6 +5,7 @@
 import { EntrySource, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { berlinWallClock } from "@/lib/absence-range";
+import { DAY_PROPERTY_TYPES } from "@/lib/absences/day-property";
 import {
   berlinDateKey,
   berlinDayStart,
@@ -285,7 +286,10 @@ async function removeBooking(db: Db, userId: string, row: TripRow) {
   return false;
 }
 
-/** Arbeit und private Zeit, die das Fenster schneiden; ohne den eigenen Eintrag. */
+/**
+ * Arbeit und private Zeit, die das Fenster schneiden; ohne den eigenen Eintrag.
+ * Abwesenheiten sind Eigenschaft des Tags (RWT-24) und decken keine Fahrt.
+ */
 async function entriesAround(
   db: Db,
   userId: string,
@@ -298,7 +302,10 @@ async function entriesAround(
   };
   const select = { startTime: true, endTime: true } as const;
   const [work, personal] = await Promise.all([
-    db.timeEntry.findMany({ where, select }),
+    db.timeEntry.findMany({
+      where: { ...where, type: { notIn: [...DAY_PROPERTY_TYPES] } },
+      select,
+    }),
     db.personalEntry.findMany({ where, select }),
   ]);
   return [...work, ...personal].map((entry) => ({

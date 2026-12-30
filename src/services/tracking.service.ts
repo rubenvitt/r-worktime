@@ -4,8 +4,14 @@
 
 import { EntrySource, type EntryType, Prisma } from "@prisma/client";
 import { z } from "zod";
+import {
+  DAY_PROPERTY_TYPES,
+  dayShareOf,
+  isDayPropertyType,
+} from "@/lib/absences/day-property";
 import { berlinDateKey, berlinDayStart, dateKeyFromDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import { dailyTargetHours } from "@/lib/reports/absences";
 import { joinTitleChain, splitProjectPath } from "@/lib/timing/project-path";
 import {
   type Classification,
@@ -84,9 +90,18 @@ export interface TrackedEntry {
   type: EntryType | null;
   /** Berlin-Kalendertag "YYYY-MM-DD" */
   date: string;
+  /** Bei Abwesenheiten (allDay) nur intern gespeichert, ohne Bedeutung */
   start: string;
   end: string;
+  /** Abwesenheiten (allDay) zählen 0 Minuten: Sie mindern das Soll, buchen keine Zeit */
   minutes: number;
+  /**
+   * Abwesenheit als Eigenschaft des Tags (RWT-24): Urlaub, Krankheit,
+   * Feiertag, Überstundenabbau, unbezahlt. Uhrzeit und Minuten zählen nicht.
+   */
+  allDay: boolean;
+  /** Anteil des Tags bei Abwesenheiten (1 = ganzer, 0,5 = halber Tag), sonst null */
+  dayShare: number | null;
   title: string | null;
   notes: string | null;
   projectPath: string | null;
@@ -124,7 +139,14 @@ interface EntryRow {
   description?: string | null;
 }
 
-function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
+function toTracked(
+  row: EntryRow,
+  kind: EntryKind,
+  /** Tagessoll in Stunden, für den Anteil des Tags bei Abwesenheiten */
+  dailyHours: number,
+): TrackedEntry {
+  const allDay = kind === "work" && isDayPropertyType(row.type);
+  const hours = Number(row.duration);
   return {
     id: row.id,
     kind,
@@ -132,7 +154,10 @@ function toTracked(row: EntryRow, kind: EntryKind): TrackedEntry {
     date: dateKeyFromDbDate(row.date),
     start: row.startTime.toISOString(),
     end: row.endTime.toISOString(),
-    minutes: Math.round(Number(row.duration) * 60),
+    minutes: allDay ? 0 : Math.round(hours * 60),
+    allDay,
+    dayShare:
+      allDay && row.type ? dayShareOf(row.type, hours, dailyHours) : null,
     // Der Bearbeiten-Dialog leert title/notes und hält den Text nur in description
     title: row.title ?? (row.notes ? null : (row.description ?? null)),
     notes: row.notes,
@@ -161,11 +186,24 @@ function validTimes(input: { start: string; end: string }) {
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
+/** Tagessoll des Nutzers in Stunden (Fallback 8 h ohne Einstellungen). */
+async function dailyHoursOf(userId: string, db: Db = prisma): Promise<number> {
+  const settings = await db.userSettings.findUnique({
+    where: { userId },
+    select: { weeklyWorkHours: true, workDays: true },
+  });
+  return dailyTargetHours(
+    Number(settings?.weeklyWorkHours ?? 0),
+    settings?.workDays ?? [],
+  );
+}
+
 async function insertEntry(
   db: Db,
   userId: string,
   input: EntryInput,
   classification: Classification,
+  dailyHours: number,
   /** Gespeicherte Dauer übernehmen statt aus Beginn und Ende zu rechnen */
   keepDuration?: Prisma.Decimal,
   /** ID beim Wechsel Arbeit ↔ privat behalten */
@@ -186,7 +224,11 @@ async function insertEntry(
   };
 
   if (classification.kind === "personal") {
-    return toTracked(await db.personalEntry.create({ data: base }), "personal");
+    return toTracked(
+      await db.personalEntry.create({ data: base }),
+      "personal",
+      dailyHours,
+    );
   }
 
   await assertNoDuplicateStart(db, userId, start);
@@ -198,7 +240,7 @@ async function insertEntry(
       billingStatus: input.billingStatus ?? null,
     },
   });
-  return toTracked(row, "work");
+  return toTracked(row, "work", dailyHours);
 }
 
 /** Wie POST /api/time-entries: kein zweiter Arbeitseintrag mit gleichem Beginn. */
@@ -234,6 +276,8 @@ async function afterWorkChange(userId: string, types: (EntryType | null)[]) {
 /**
  * Vorhandene Einträge (Arbeit und privat, auch importierte), die sich mit
  * start–end überschneiden. Ohne Länge (start = end) zählt der Zeitpunkt.
+ * Abwesenheiten sind Eigenschaft des Tags, kein Zeitblock (RWT-24), und
+ * zählen nicht als Überschneidung.
  */
 export async function overlapsFor(
   userId: string,
@@ -259,7 +303,7 @@ export async function overlapsFor(
   } as const;
   const [work, personal] = await Promise.all([
     db.timeEntry.findMany({
-      where,
+      where: { ...where, type: { notIn: [...DAY_PROPERTY_TYPES] } },
       select: { ...select, description: true },
     }),
     db.personalEntry.findMany({ where, select }),
@@ -293,7 +337,10 @@ export async function overlapNotice(
   start: Date,
   end: Date,
   exceptId?: string,
+  /** Eintragstyp des neuen oder geänderten Eintrags; Abwesenheiten prüfen nichts */
+  type?: EntryType | null,
 ): Promise<{ overlaps: EntryOverlap[]; warning: string | null }> {
+  if (isDayPropertyType(type)) return { overlaps: [], warning: null };
   try {
     const overlaps = await overlapsFor(userId, start, end, exceptId);
     return { overlaps, warning: overlapWarning(overlaps) };
@@ -307,6 +354,7 @@ async function withOverlaps(
   userId: string,
   entry: TrackedEntry,
 ): Promise<SavedEntry> {
+  if (entry.allDay) return { ...entry, overlaps: [], warning: null };
   const overlaps = await overlapsFor(
     userId,
     new Date(entry.start),
@@ -320,11 +368,18 @@ export async function createEntry(
   userId: string,
   input: EntryInput,
 ): Promise<SavedEntry> {
-  const classification = classifyProjectPath(
-    input.projectPath,
-    await getWorkRoots(userId),
+  const [roots, dailyHours] = await Promise.all([
+    getWorkRoots(userId),
+    dailyHoursOf(userId),
+  ]);
+  const classification = classifyProjectPath(input.projectPath, roots);
+  const entry = await insertEntry(
+    prisma,
+    userId,
+    input,
+    classification,
+    dailyHours,
   );
-  const entry = await insertEntry(prisma, userId, input, classification);
   if (entry.kind === "work") await afterWorkChange(userId, [entry.type]);
   return withOverlaps(userId, entry);
 }
@@ -338,17 +393,18 @@ export async function listEntries(
     userId,
     date: { gte: berlinDayStart(from), lte: berlinDayStart(to) },
   };
-  const [work, personal] = await Promise.all([
+  const [work, personal, dailyHours] = await Promise.all([
     prisma.timeEntry.findMany({ where }),
     prisma.personalEntry.findMany({ where }),
+    dailyHoursOf(userId),
   ]);
   return [
-    ...work.map((row) => toTracked(row, "work")),
-    ...personal.map((row) => toTracked(row, "personal")),
+    ...work.map((row) => toTracked(row, "work", dailyHours)),
+    ...personal.map((row) => toTracked(row, "personal", dailyHours)),
   ].sort((a, b) => a.start.localeCompare(b.start));
 }
 
-async function findOwnEntry(userId: string, id: string) {
+async function findOwnEntry(userId: string, id: string, dailyHours: number) {
   const work = await prisma.timeEntry.findFirst({ where: { id, userId } });
   if (work) {
     // Sync, Feiertage, Auffüllen und Saldo verwalten ihre Einträge selbst
@@ -364,7 +420,10 @@ async function findOwnEntry(userId: string, id: string) {
         409,
       );
     }
-    return { entry: toTracked(work, "work"), duration: work.duration };
+    return {
+      entry: toTracked(work, "work", dailyHours),
+      duration: work.duration,
+    };
   }
   const personal = await prisma.personalEntry.findFirst({
     where: { id, userId },
@@ -377,7 +436,7 @@ async function findOwnEntry(userId: string, id: string) {
       );
     }
     return {
-      entry: toTracked(personal, "personal"),
+      entry: toTracked(personal, "personal", dailyHours),
       duration: personal.duration,
     };
   }
@@ -389,7 +448,12 @@ export async function updateEntry(
   id: string,
   patch: EntryPatch,
 ): Promise<SavedEntry> {
-  const { entry: current, duration } = await findOwnEntry(userId, id);
+  const dailyHours = await dailyHoursOf(userId);
+  const { entry: current, duration } = await findOwnEntry(
+    userId,
+    id,
+    dailyHours,
+  );
   const merged: EntryInput = {
     start: patch.start ?? current.start,
     end: patch.end ?? current.end,
@@ -429,6 +493,7 @@ export async function updateEntry(
         userId,
         merged,
         classification,
+        dailyHours,
         times ? undefined : duration,
         id,
       );
@@ -449,6 +514,7 @@ export async function updateEntry(
       return toTracked(
         await tx.personalEntry.update({ where: { id }, data }),
         "personal",
+        dailyHours,
       );
     }
     if (times) await assertNoDuplicateStart(tx, userId, times.start, id);
@@ -463,7 +529,7 @@ export async function updateEntry(
         }),
       },
     });
-    return toTracked(row, "work");
+    return toTracked(row, "work", dailyHours);
   });
 
   if (current.kind === "work" || updated.kind === "work") {
@@ -473,7 +539,11 @@ export async function updateEntry(
 }
 
 export async function deleteEntry(userId: string, id: string): Promise<void> {
-  const { entry: current } = await findOwnEntry(userId, id);
+  const { entry: current } = await findOwnEntry(
+    userId,
+    id,
+    await dailyHoursOf(userId),
+  );
   if (current.kind === "work") {
     await prisma.timeEntry.delete({ where: { id } });
     await afterWorkChange(userId, [current.type]);
@@ -528,7 +598,10 @@ export async function stopTimer(
   options: z.infer<typeof timerStopSchema> = {},
   now = new Date(),
 ): Promise<{ stopped: boolean; entry: SavedEntry | null }> {
-  const roots = await getWorkRoots(userId);
+  const [roots, dailyHours] = await Promise.all([
+    getWorkRoots(userId),
+    dailyHoursOf(userId),
+  ]);
   const result = await prisma.$transaction(async (tx) => {
     const timer = await tx.runningTimer.findUnique({ where: { userId } });
     if (!timer) return null;
@@ -551,7 +624,9 @@ export async function stopTimer(
       projectPath: timer.projectPath,
     };
     const classification = classifyProjectPath(input.projectPath, roots);
-    return { entry: await insertEntry(tx, userId, input, classification) };
+    return {
+      entry: await insertEntry(tx, userId, input, classification, dailyHours),
+    };
   });
 
   if (!result) return { stopped: false, entry: null };

@@ -25,6 +25,7 @@ import {
   startTimer,
   stopTimer,
   summarize,
+  type TrackedEntry,
   timerInputSchema,
   timerStopSchema,
   updateEntry,
@@ -55,6 +56,12 @@ const tripClassifySchema = z
     message: "purpose oder mode angeben",
   });
 
+/** Eintrag für den MCP: Abwesenheiten ohne Uhrzeit (RWT-24) */
+export function toMcpEntry(entry: TrackedEntry) {
+  if (!entry.allDay) return entry;
+  return { ...entry, start: null, end: null, minutes: 0 };
+}
+
 const TIMES_HINT =
   "Zeiten als ISO 8601 mit Offset, z. B. 2026-12-04T09:00:00+01:00. Projektpfade mit ' ▸ ' getrennt, z. B. 'Ehrenamt ▸ DRK'. Pfade unter einer Arbeits-Wurzel (Standard 'Work') zählen als Arbeitszeit und für Überstunden, alles andere ist private Zeit.";
 
@@ -80,10 +87,10 @@ const TOOLS: Tool[] = [
   {
     name: "time_entries_list",
     description:
-      "Zeiteinträge (Arbeit und privat) zwischen zwei Berlin-Kalendertagen, beide inklusive. Felder: kind work|personal, type (nur Arbeit), start/end, minutes, title, notes, projectPath, billingStatus, source.",
+      "Zeiteinträge (Arbeit und privat) zwischen zwei Berlin-Kalendertagen, beide inklusive. Felder: kind work|personal, type (nur Arbeit), date, start/end, minutes, allDay, dayShare, title, notes, projectPath, billingStatus, source. Abwesenheiten (type VACATION, SICK, HOLIDAY, OVERTIME_REDUCTION, UNPAID_LEAVE) sind eine Eigenschaft des Tags: allDay true, dayShare = Anteil des Tags (1 ganzer, 0.5 halber Tag), minutes 0, start/end null. Sie buchen keine Zeit, mindern das Tagessoll und überschneiden sich mit nichts.",
     schema: rangeSchema,
-    run: (userId, { from, to }: z.infer<typeof rangeSchema>) =>
-      listEntries(userId, from, to),
+    run: async (userId, { from, to }: z.infer<typeof rangeSchema>) =>
+      (await listEntries(userId, from, to)).map(toMcpEntry),
   },
   {
     name: "time_entry_create",
@@ -186,7 +193,7 @@ const TOOLS: Tool[] = [
   {
     name: "time_summary",
     description:
-      "Summen in Minuten zwischen zwei Berlin-Kalendertagen (inklusive): gesamt, Arbeit/privat, pro oberster Projektebene und pro Projekt. Überlappende Einträge: totalMinutes zählt jede Minute nur einmal, byKind/byTopLevel/byProject behalten die vollen Minuten jedes Eintrags; die doppelt gezählten Minuten stehen in overlapMinutes.",
+      "Summen in Minuten zwischen zwei Berlin-Kalendertagen (inklusive): gesamt, Arbeit/privat, pro oberster Projektebene und pro Projekt. Überlappende Einträge: totalMinutes zählt jede Minute nur einmal, byKind/byTopLevel/byProject behalten die vollen Minuten jedes Eintrags; die doppelt gezählten Minuten stehen in overlapMinutes. Abwesenheiten zählen in keiner Summe; sie stehen getrennt in absences (date, type, dayShare).",
     schema: rangeSchema,
     run: async (userId, { from, to }: z.infer<typeof rangeSchema>) => ({
       from,

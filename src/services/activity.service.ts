@@ -210,10 +210,13 @@ export async function activityBlocksOfDay(
     areaNameResolver(userId),
     listRules(userId),
   ]);
-  const covered = entries.map((entry) => ({
-    start: new Date(entry.start),
-    end: new Date(entry.end),
-  }));
+  // Abwesenheiten sind Eigenschaft des Tags (RWT-24), sie decken keine Aktivität
+  const covered = entries
+    .filter((entry) => !entry.allDay)
+    .map((entry) => ({
+      start: new Date(entry.start),
+      end: new Date(entry.end),
+    }));
   return activityBlocks(spans, covered).map((block) => {
     const fromHistory = suggestFromHistory(block, history);
     const rule = matchRule(
@@ -275,10 +278,12 @@ export async function unrecordedMinutes(
   }
   return unrecordedByDay(
     spans.map((row) => ({ start: row.startTime, end: row.endTime })),
-    entries.map((entry) => ({
-      start: new Date(entry.start),
-      end: new Date(entry.end),
-    })),
+    entries
+      .filter((entry) => !entry.allDay)
+      .map((entry) => ({
+        start: new Date(entry.start),
+        end: new Date(entry.end),
+      })),
     days,
   );
 }

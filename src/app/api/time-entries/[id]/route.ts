@@ -185,6 +185,7 @@ export async function PUT(
       updatedEntry.startTime,
       updatedEntry.endTime,
       id,
+      updatedEntry.type,
     );
     return NextResponse.json({ ...updatedEntry, ...notice });
   } catch (error) {

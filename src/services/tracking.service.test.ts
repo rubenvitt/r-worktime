@@ -20,6 +20,12 @@ const WORK_ROW = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
   prisma: {
     project: { findMany: vi.fn(async () => []) },
+    userSettings: {
+      findUnique: vi.fn(async () => ({
+        weeklyWorkHours: 40,
+        workDays: [1, 2, 3, 4, 5],
+      })),
+    },
     runningTimer: {
       findUnique: vi.fn(),
       delete: vi.fn(async () => ({})),
@@ -60,8 +66,14 @@ vi.mock("@/services/sick-timing.service", () => ({
   pushPendingSickEntriesNow: vi.fn(),
 }));
 
-const { createEntry, deleteEntry, startTimer, stopTimer, updateEntry } =
-  await import("./tracking.service");
+const {
+  createEntry,
+  deleteEntry,
+  listEntries,
+  startTimer,
+  stopTimer,
+  updateEntry,
+} = await import("./tracking.service");
 
 const START = new Date("2026-01-05T08:00:00Z");
 const EMPTY = { title: null, notes: null, projectPath: null };
@@ -263,6 +275,50 @@ describe("tracking.service", () => {
     const [[{ where }]] = mocks.prisma.personalEntry.findMany.mock
       .calls as unknown as [[{ where: Record<string, unknown> }]];
     expect(where).toMatchObject({ userId: "u1", id: { not: "p1" } });
+  });
+
+  it("zählt Abwesenheiten nicht als Überschneidung (RWT-24)", async () => {
+    await createEntry("u1", {
+      start: "2026-12-30T12:00:00+01:00",
+      end: "2026-12-30T14:45:00+01:00",
+      projectPath: "Ehrenamt ▸ DRK",
+      title: null,
+      notes: null,
+    });
+    const [[{ where }]] = mocks.prisma.timeEntry.findMany.mock
+      .calls as unknown as [[{ where: Record<string, unknown> }]];
+    expect(where.type).toEqual({
+      notIn: [
+        "VACATION",
+        "SICK",
+        "HOLIDAY",
+        "OVERTIME_REDUCTION",
+        "UNPAID_LEAVE",
+      ],
+    });
+  });
+
+  it("liefert Abwesenheiten ganztägig mit Anteil des Tags und 0 Minuten", async () => {
+    mocks.prisma.timeEntry.findMany.mockResolvedValueOnce([
+      {
+        ...WORK_ROW,
+        id: "v1",
+        type: "VACATION",
+        duration: 8,
+        source: "TIMEWARP",
+      },
+      { ...WORK_ROW, id: "s1", type: "SICK", duration: 4 },
+      WORK_ROW,
+    ]);
+    const entries = await listEntries("u1", "2026-01-05", "2026-01-05");
+    const byId = Object.fromEntries(entries.map((e) => [e.id, e]));
+    expect(byId.v1).toMatchObject({ allDay: true, dayShare: 1, minutes: 0 });
+    expect(byId.s1).toMatchObject({ allDay: true, dayShare: 0.5, minutes: 0 });
+    expect(byId.w5).toMatchObject({
+      allDay: false,
+      dayShare: null,
+      minutes: 450,
+    });
   });
 
   it("meldet ohne Überschneidung keinen Hinweis", async () => {

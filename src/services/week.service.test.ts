@@ -165,7 +165,7 @@ describe("getWeekData (halber Feiertag, KW 52/2026)", () => {
     });
   });
 
-  it("halbiert das Soll und schreibt einen halben Urlaubstag gut", async () => {
+  it("halbiert das Soll, ein halber Urlaubstag nimmt den Rest", async () => {
     prismaMock.timeEntry.findMany.mockResolvedValue([
       { ...entry("2026-12-24", 4, "HOLIDAY"), description: "Heiligabend" },
       entry("2026-12-24", 4, "VACATION"),
@@ -177,9 +177,14 @@ describe("getWeekData (halber Feiertag, KW 52/2026)", () => {
       name: "Heiligabend",
       imported: true,
     });
-    expect(christmasEve.targetHours).toBe(4);
+    expect(christmasEve.targetHours).toBe(0);
     expect(christmasEve.absenceHours).toBe(4);
     expect(christmasEve.difference).toBe(0);
+    // Abwesenheiten sind Eigenschaft des Tags (RWT-24)
+    expect(christmasEve.entries.map((e) => [e.allDay, e.dayShare])).toEqual([
+      [true, 0.5],
+      [true, 0.5],
+    ]);
   });
 
   it("lässt ohne weiteren Eintrag ein halbes Tagessoll offen", async () => {

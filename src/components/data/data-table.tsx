@@ -61,6 +61,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { isDayPropertyType } from "@/lib/absences/day-property";
 import { berlinTodayKey, monthRange, shiftDateKey } from "@/lib/dates";
 import { formatDateShort, formatTimeRange, hoursToMinutes } from "@/lib/format";
 import {
@@ -239,6 +240,10 @@ function EntryDuration({ entry }: { entry: TimeEntryRow }) {
 function EntryTime({ entry }: { entry: TimeEntryRow }) {
   if (entry.type === EntryType.OVERTIME) {
     return <span className="text-muted-foreground">—</span>;
+  }
+  // Abwesenheit ist Eigenschaft des Tags (RWT-24): gespeicherte Uhrzeit zählt nicht
+  if (isDayPropertyType(entry.type)) {
+    return <span className="text-muted-foreground">ganztägig</span>;
   }
   return (
     <span className="num">
