@@ -197,6 +197,26 @@ describe("ingestTrips", () => {
     );
   });
 
+  it("Abwesenheiten decken keine Fahrt: Urlaub bleibt Eigenschaft des Tags (RWT-24)", async () => {
+    await ingestTrips("u1", "skoda", [input]);
+    const where = (
+      db.timeEntry.findMany.mock.calls as unknown as [
+        [{ where: Record<string, unknown> }],
+      ]
+    )
+      .map(([args]) => args.where)
+      .find((w) => "endTime" in w);
+    expect(where?.type).toEqual({
+      notIn: [
+        "VACATION",
+        "SICK",
+        "HOLIDAY",
+        "OVERTIME_REDUCTION",
+        "UNPAID_LEAVE",
+      ],
+    });
+  });
+
   it("kurze Fahrten werden nicht gebucht", async () => {
     await ingestTrips("u1", "skoda", [
       { ...input, endTime: "2026-12-16T16:06:00+01:00" },

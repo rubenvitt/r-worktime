@@ -83,4 +83,51 @@ describe("summarizeEntries", () => {
     expect(summary.byKind).toEqual({ work: 105, personal: 116 });
     expect(summary.byProject["Personal ▸ Flammen"]).toBe(116);
   });
+
+  it("führt Abwesenheiten getrennt, ohne Minuten und ohne Überschneidung (RWT-24)", () => {
+    // Urlaub 08:00–16:00 (Timewarp) und Ehrenamt 12:00–14:45 am 30.12.2026
+    const summary = summarizeEntries([
+      {
+        kind: "work",
+        minutes: 0,
+        projectPath: "Work ▸ Urlaub",
+        start: "2026-12-30T07:00:00Z",
+        end: "2026-12-30T15:00:00Z",
+        allDay: true,
+        date: "2026-12-30",
+        type: "VACATION",
+        dayShare: 1,
+      },
+      {
+        kind: "personal",
+        minutes: 165,
+        projectPath: "Ehrenamt ▸ DRK",
+        start: "2026-12-30T11:00:00Z",
+        end: "2026-12-30T13:45:00Z",
+      },
+    ]);
+    expect(summary.overlapMinutes).toBe(0);
+    expect(summary.totalMinutes).toBe(165);
+    expect(summary.byKind).toEqual({ work: 0, personal: 165 });
+    expect(summary.byProject["Work ▸ Urlaub"]).toBeUndefined();
+    expect(summary.absences).toEqual([
+      { date: "2026-12-30", type: "VACATION", dayShare: 1 },
+    ]);
+  });
+
+  it("fasst geteilte Abwesenheiten eines Tags zusammen, höchstens ein Tag", () => {
+    const half = {
+      kind: "work" as const,
+      minutes: 0,
+      projectPath: null,
+      allDay: true,
+      date: "2026-12-29",
+      type: "VACATION",
+      dayShare: 0.5,
+    };
+    const summary = summarizeEntries([half, half, half]);
+    expect(summary.absences).toEqual([
+      { date: "2026-12-29", type: "VACATION", dayShare: 1 },
+    ]);
+  });
 });

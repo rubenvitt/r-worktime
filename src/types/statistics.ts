@@ -95,10 +95,11 @@ export interface DayData {
   entries: TimeEntryData[];
   /** Arbeit (WORK/OVERTIME) */
   totalHours: number;
-  /** Gutschrift für Urlaub/Krank: Stunden des Tags, höchstens das Soll */
+  /** Stunden, um die Urlaub/Krank das Soll mindern (höchstens das Soll ohne sie) */
   absenceHours: number;
+  /** Soll nach Feiertagen und Abwesenheiten */
   targetHours: number;
-  /** Arbeit + Gutschrift − Soll */
+  /** Arbeit − Soll */
   difference: number;
   isWeekend: boolean;
   /** Feiertag (offiziell oder importiert), mindert das Soll; imported = HOLIDAY-Eintrag vorhanden */
@@ -112,11 +113,15 @@ export interface TimeEntryData {
   duration: number;
   type: EntryType;
   description: string | null;
+  /** Abwesenheit als Eigenschaft des Tags (RWT-24): Uhrzeit zählt nicht */
+  allDay: boolean;
+  /** Anteil des Tags bei Abwesenheiten (1, 0,5 …), sonst null */
+  dayShare: number | null;
 }
 
 export interface WeekSummary {
   totalWorkHours: number;
-  /** Gutschrift für Urlaub/Krank der Woche */
+  /** Stunden, um die Urlaub/Krank das Soll der Woche mindern */
   absenceHours: number;
   targetHours: number;
   weekBalance: number;

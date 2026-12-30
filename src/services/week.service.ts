@@ -1,4 +1,5 @@
 import { EntryType as PrismaEntryType } from "@prisma/client";
+import { dayShareOf, isDayPropertyType } from "@/lib/absences/day-property";
 import {
   berlinDayStart,
   dateKeyFromDbDate,
@@ -148,7 +149,7 @@ export class WeekService {
             e.type === PrismaEntryType.UNPAID_LEAVE && Number(e.duration) > 0,
         )
         .reduce((sum, e) => sum + Number(e.duration), 0);
-      const targetHours = dayTargetHours(
+      const unpaidTarget = dayTargetHours(
         dateKey,
         {
           workDays: userSettings.workDays,
@@ -158,7 +159,7 @@ export class WeekService {
         unpaidHours,
       );
 
-      // Urlaub/Krank wie im Saldo: je Tag summiert, höchstens bis zum Soll
+      // Urlaub/Krank wie im Saldo: je Tag summiert, mindern das Soll höchstens bis 0
       const absenceHours = absenceCreditHours(
         dayEntries
           .filter(
@@ -168,11 +169,12 @@ export class WeekService {
               Number(e.duration) > 0,
           )
           .reduce((sum, e) => sum + Number(e.duration), 0),
-        targetHours,
+        unpaidTarget,
       );
+      const targetHours = unpaidTarget - absenceHours;
 
-      // Differenz wie im Saldo: Arbeit + Gutschrift − Soll
-      const difference = workHours + absenceHours - targetHours;
+      // Differenz wie im Saldo: Arbeit − Soll
+      const difference = workHours - targetHours;
 
       return {
         date: berlinDayStart(dateKey),
@@ -184,6 +186,10 @@ export class WeekService {
           duration: Number(e.duration),
           type: e.type as EntryType,
           description: e.description,
+          allDay: isDayPropertyType(e.type),
+          dayShare: isDayPropertyType(e.type)
+            ? dayShareOf(e.type, Number(e.duration), userSettings.dailyHours)
+            : null,
         })),
         totalHours: workHours,
         absenceHours,
@@ -204,9 +210,7 @@ export class WeekService {
     };
 
     weekSummary.weekBalance =
-      weekSummary.totalWorkHours +
-      weekSummary.absenceHours -
-      weekSummary.targetHours;
+      weekSummary.totalWorkHours - weekSummary.targetHours;
 
     // Berechne kumulierten Saldo bis zu dieser Woche
     weekSummary.cumulativeBalance = await this.calculateCumulativeBalance(

@@ -9,16 +9,18 @@
 //   Heiligabend) halbiert das Soll; Abwesenheiten zählen dort höchstens für
 //   die andere Hälfte (siehe holiday-share.ts).
 // - Ist: WORK und OVERTIME, jeder Eintrag auf Viertelstunden gerundet.
-//   HOLIDAY-Einträge zählen nicht als Ist, sie mindern nur das Soll.
-// - Urlaub/Krank: je Kalendertag werden die Stunden (ungerundet) summiert und höchstens
-//   bis zum Soll des Tags gutgeschrieben – an Feiertagen und freien Tagen
-//   also nichts. Ein Eintrag mit 0 h schreibt nichts gut (wie im
-//   Abwesenheiten-Bericht, der ihn mit 0 Tagen zählt).
+//   Abwesenheiten sind eine Eigenschaft des Tags (RWT-24,
+//   absences/day-property.ts), kein Ist: Sie mindern nur das Soll.
+// - Urlaub/Krank: je Kalendertag werden die Stunden (ungerundet) summiert und
+//   mindern das Soll des Tags, höchstens bis 0 – ein ganzer Tag setzt es auf
+//   0, ein halber halbiert es, 3 h krank nach 5 h Arbeit lassen 5 h Soll. An
+//   Feiertagen und freien Tagen also nichts. Ein Eintrag mit 0 h mindert
+//   nichts (wie im Abwesenheiten-Bericht, der ihn mit 0 Tagen zählt). Der
+//   Saldo ist derselbe wie mit der früheren Gutschrift bis zum Soll.
 // - Unbezahlte Abwesenheit (UNPAID_LEAVE: unbezahlter Urlaub, Elternzeit,
-//   Mutterschutz, Sabbatical) mindert das Soll des Tags um ihre Stunden,
-//   höchstens bis 0 – ein ganzer Tag setzt das Soll auf 0, ein halber
-//   halbiert es. Sie schreibt nichts gut; Urlaub/Krank am selben Tag wird nur
-//   bis zum verbleibenden Soll gutgeschrieben.
+//   Mutterschutz, Sabbatical) mindert das Soll des Tags ebenso um ihre
+//   Stunden, zuerst; Urlaub/Krank am selben Tag mindert nur das verbleibende
+//   Soll.
 // - Überstundenabbau (OVERTIME_REDUCTION) lässt das Soll stehen und schreibt
 //   nichts gut: Der Tag kostet Saldo.
 // - Gezählt wird erst ab dem Erfassungsbeginn (Tag nach dem Anfangssaldo).
@@ -107,9 +109,12 @@ export function isLeave(entry: ReportEntry): boolean {
 }
 
 export interface RangeSummary {
-  /** Ist = Arbeit + Gutschrift für Urlaub/Krank */
+  /** Ist = Arbeit (Abwesenheiten mindern stattdessen das Soll) */
   actualHours: number;
+  /** Soll nach Feiertagen und Abwesenheiten */
   targetHours: number;
+  /** Stunden, um die Urlaub/Krank das Soll gemindert haben */
+  absenceHours: number;
   /** WORK/OVERTIME, je Eintrag auf Viertelstunden gerundet */
   workHours: number;
   billableHours: number;
@@ -131,6 +136,7 @@ export function emptySummary(): RangeSummary {
   return {
     actualHours: 0,
     targetHours: 0,
+    absenceHours: 0,
     workHours: 0,
     billableHours: 0,
     nonBillableHours: 0,
@@ -147,6 +153,7 @@ export function addSummaries(a: RangeSummary, b: RangeSummary): RangeSummary {
   return {
     actualHours: a.actualHours + b.actualHours,
     targetHours: a.targetHours + b.targetHours,
+    absenceHours: a.absenceHours + b.absenceHours,
     workHours: a.workHours + b.workHours,
     billableHours: a.billableHours + b.billableHours,
     nonBillableHours: a.nonBillableHours + b.nonBillableHours,
@@ -182,7 +189,7 @@ export function dayTargetHours(
   return Math.max(0, base - reduction);
 }
 
-/** Gutschrift für Urlaub/Krank eines Tags: Summe der Stunden, höchstens das Soll. */
+/** Stunden, um die Urlaub/Krank das Soll eines Tags mindern: Summe, höchstens das Soll. */
 export function absenceCreditHours(
   absenceHours: number,
   targetHours: number,
@@ -221,8 +228,8 @@ export function summarizeRange(
   const summary = emptySummary();
   if (from > to) return summary;
 
-  // Abwesenheiten je Tag und Typ, ungerundet: sie tragen das Tagessoll
-  // (z. B. 7,8 h), Viertelstunden-Rundung ließe sonst je Tag ein Minus
+  // Abwesenheiten je Tag und Typ, ungerundet: sie mindern das Tagessoll
+  // (z. B. 7,8 h), Viertelstunden-Rundung ließe sonst je Tag einen Rest
   const leaveHours = new Map<string, LeaveHours>();
   for (const entry of entries) {
     if (entry.date < from || entry.date > to) continue;
@@ -251,8 +258,12 @@ export function summarizeRange(
     const openShare = 1 - holidayShare;
     if (openShare <= 0) continue;
     const leave = leaveHours.get(key);
-    const target = dayTargetHours(key, schedule, holidays, leave?.unpaid);
-    summary.targetHours += target;
+    const unpaidTarget = dayTargetHours(key, schedule, holidays, leave?.unpaid);
+    const absence = leave
+      ? absenceCreditHours(leave.sick + leave.vacation, unpaidTarget)
+      : 0;
+    summary.targetHours += unpaidTarget - absence;
+    summary.absenceHours += absence;
     if (!leave) continue;
     summary.unpaidDays += Math.min(
       openShare,
@@ -262,9 +273,7 @@ export function summarizeRange(
       openShare,
       hoursToAbsenceDays(leave.overtimeReduction, schedule.dailyHours),
     );
-    const credit = absenceCreditHours(leave.sick + leave.vacation, target);
-    if (credit <= 0) continue;
-    summary.actualHours += credit;
+    if (absence <= 0) continue;
     summary.absenceDays += Math.min(
       openShare,
       absenceDayShare(leave.sick, leave.vacation, schedule.dailyHours),

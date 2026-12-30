@@ -207,8 +207,8 @@ export function WeekView({ year, week }: WeekViewProps) {
   const actualMinutes = hoursToMinutes(summary.totalWorkHours);
   const targetMinutes = hoursToMinutes(summary.targetHours);
   const hasEntries = days.some((d) => d.entries.length > 0);
-  // Urlaub/Krank wie im Saldo: Gutschrift je Tag höchstens bis zum Soll
-  const creditMinutes = hoursToMinutes(summary.absenceHours ?? 0);
+  // Urlaub/Krank mindern das Soll wie im Saldo (RWT-24)
+  const absenceMinutes = hoursToMinutes(summary.absenceHours ?? 0);
 
   return (
     <>
@@ -224,17 +224,13 @@ export function WeekView({ year, week }: WeekViewProps) {
             label="Woche"
             value={
               <Delta
-                minutes={
-                  isFuture
-                    ? null
-                    : actualMinutes + creditMinutes - targetMinutes
-                }
+                minutes={isFuture ? null : actualMinutes - targetMinutes}
               />
             }
             hint={
               [
                 isCurrent ? "bis heute, Soll ganze Woche" : null,
-                creditMinutes > 0 ? "inkl. Urlaub/Krank" : null,
+                absenceMinutes > 0 ? "Soll ohne Urlaub/Krank" : null,
               ]
                 .filter(Boolean)
                 .join(" · ") || undefined

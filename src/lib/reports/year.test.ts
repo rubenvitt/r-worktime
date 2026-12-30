@@ -84,7 +84,7 @@ describe("dateKeysBetween", () => {
 });
 
 describe("summarizeRange", () => {
-  it("rechnet Soll ohne Feiertage und schreibt Urlaub als Tagessoll gut", () => {
+  it("rechnet Soll ohne Feiertage und Urlaub, Urlaub ist kein Ist (RWT-24)", () => {
     // Mo 02.03. bis So 08.03.2026, Do ist Feiertag
     const entries: ReportEntry[] = [
       work("2026-03-02", 8.1),
@@ -103,9 +103,10 @@ describe("summarizeRange", () => {
     expect(summary.workDays).toBe(5);
     expect(summary.holidayDays).toBe(1);
     expect(summary.absenceDays).toBe(1);
-    expect(summary.targetHours).toBe(32);
+    expect(summary.targetHours).toBe(24);
+    expect(summary.absenceHours).toBe(8);
     expect(summary.workHours).toBe(27.25);
-    expect(summary.actualHours).toBe(35.25);
+    expect(summary.actualHours).toBe(27.25);
   });
 
   it("zählt Urlaub mehrfach am selben Tag nur einmal", () => {
@@ -118,7 +119,9 @@ describe("summarizeRange", () => {
         holidays: NO_HOLIDAYS,
       },
     );
-    expect(summary.actualHours).toBe(8);
+    expect(summary.targetHours).toBe(0);
+    expect(summary.absenceHours).toBe(8);
+    expect(summary.actualHours).toBe(0);
     expect(summary.absenceDays).toBe(1);
   });
 
@@ -174,22 +177,24 @@ describe("summarizeRange (Urlaub/Krank je Tag)", () => {
       holidays,
     });
 
-  it("schreibt einen halben Urlaubstag mit seinen Stunden gut", () => {
+  it("ein halber Urlaubstag halbiert das Soll", () => {
     const summary = oneDay([
       absence("2026-03-02", "VACATION", 4),
       work("2026-03-02", 4),
     ]);
-    expect(summary.targetHours).toBe(8);
-    expect(summary.actualHours).toBe(8);
+    expect(summary.targetHours).toBe(4);
+    expect(summary.actualHours).toBe(4);
     expect(summary.absenceDays).toBe(0.5);
   });
 
-  it("summiert Urlaub und Krankheit eines Tags, höchstens bis zum Tagessoll", () => {
+  it("summiert Urlaub und Krankheit eines Tags, mindert das Soll höchstens bis 0", () => {
     const summary = oneDay([
       absence("2026-03-02", "VACATION", 6),
       absence("2026-03-02", "SICK", 6),
     ]);
-    expect(summary.actualHours).toBe(8);
+    expect(summary.targetHours).toBe(0);
+    expect(summary.absenceHours).toBe(8);
+    expect(summary.actualHours).toBe(0);
     expect(summary.absenceDays).toBe(1);
   });
 
@@ -231,10 +236,20 @@ describe("summarizeRange (Urlaub/Krank je Tag)", () => {
   });
 
   it("zählt Abwesenheitstage wie der Abwesenheiten-Bericht", () => {
-    // 3 h → ½ Tag (gerundet), Gutschrift bleibt 3 h
+    // 3 h → ½ Tag (gerundet), das Soll sinkt um genau 3 h
     const summary = oneDay([absence("2026-03-02", "SICK", 3)]);
-    expect(summary.actualHours).toBe(3);
+    expect(summary.targetHours).toBe(5);
     expect(summary.absenceDays).toBe(0.5);
+  });
+
+  it("krank nach 5 h Arbeit: Soll 5 h, Saldo 0 (RWT-24)", () => {
+    const summary = oneDay([
+      work("2026-03-02", 5),
+      absence("2026-03-02", "SICK", 3),
+    ]);
+    expect(summary.targetHours).toBe(5);
+    expect(summary.actualHours).toBe(5);
+    expect(summary.actualHours - summary.targetHours).toBe(0);
   });
 });
 
@@ -285,13 +300,14 @@ describe("summarizeRange (Überstundenabbau und unbezahlte Abwesenheit)", () => 
     expect(summary.unpaidDays).toBe(0.5);
   });
 
-  it("Urlaub am Tag mit unbezahlter Abwesenheit: Gutschrift höchstens bis zum verbleibenden Soll", () => {
+  it("Urlaub am Tag mit unbezahlter Abwesenheit mindert nur das verbleibende Soll", () => {
     const half = oneDay([
       absence("2026-03-02", "UNPAID_LEAVE", 4),
       absence("2026-03-02", "VACATION", 8),
     ]);
-    expect(half.targetHours).toBe(4);
-    expect(half.actualHours).toBe(4);
+    expect(half.targetHours).toBe(0);
+    expect(half.absenceHours).toBe(4);
+    expect(half.actualHours).toBe(0);
 
     const full = oneDay([
       absence("2026-03-02", "UNPAID_LEAVE", 8),
@@ -517,9 +533,11 @@ describe("summarizeRange (halber Feiertag)", () => {
     expect(summary.absenceDays).toBe(0.5);
   });
 
-  it("schreibt ganztägigen Urlaub nur bis zum halben Soll gut", () => {
+  it("ganztägiger Urlaub mindert nur das halbe Soll", () => {
     const summary = halfHoliday([absence(day, "VACATION", 8)]);
-    expect(summary.actualHours).toBe(4);
+    expect(summary.targetHours).toBe(0);
+    expect(summary.absenceHours).toBe(4);
+    expect(summary.actualHours).toBe(0);
     expect(summary.absenceDays).toBe(0.5);
   });
 

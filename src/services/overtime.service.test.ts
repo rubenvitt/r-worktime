@@ -282,7 +282,9 @@ describe("calculateBalance (Urlaub/Krank je Tag, Feiertage)", () => {
       entry("2026-04-01", 8),
       entry("2026-04-02", 8),
     ]);
-    expect(balance.details?.actualHours).toBe(32);
+    // Abwesenheiten mindern das Soll statt Ist zu sein (RWT-24)
+    expect(balance.details?.actualHours).toBe(24);
+    expect(balance.details?.targetHours).toBe(24);
     expect(balance.balance).toBe(0);
   });
 
@@ -346,11 +348,18 @@ describe("calculateWeeklyStatistics (Urlaub je Tag, offizielle Feiertage)", () =
       14,
     );
     const [mon, tue, , , fri] = stats.dailyBreakdown;
-    expect(mon.actualHours).toBe(8);
-    expect(tue.actualHours).toBe(8);
+    // Urlaub mindert das Soll, Ist ist nur Arbeit (RWT-24)
+    expect(mon).toMatchObject({ actualHours: 4, targetHours: 4 });
+    expect(tue).toMatchObject({
+      actualHours: 0,
+      targetHours: 0,
+      entryType: "VACATION",
+    });
     expect(fri.targetHours).toBe(0);
     expect(fri.entryType).toBe("HOLIDAY");
-    expect(stats.targetHours).toBe(32);
+    expect(stats.targetHours).toBe(20);
+    expect(stats.overtimeHours).toBe(-16);
+    expect(stats.entryTypes.vacation).toBe(12);
   });
 });
 
@@ -500,7 +509,7 @@ describe("halber Feiertag", () => {
     expect(stats.entryTypes.holiday).toBe(4);
     expect(stats.entryTypes.vacation).toBe(4);
     expect(stats.dailyBreakdown[2]).toMatchObject({
-      targetHours: 4,
+      targetHours: 0,
       overtimeHours: 0,
       entryType: "VACATION",
     });

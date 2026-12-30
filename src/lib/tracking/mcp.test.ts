@@ -85,6 +85,58 @@ describe("handleRpc", () => {
     }
   });
 
+  it("listet Abwesenheiten ganztägig ohne Uhrzeit und Minuten (RWT-24)", async () => {
+    const base = {
+      kind: "work",
+      date: "2026-12-30",
+      title: null,
+      notes: null,
+      projectPath: null,
+      billingStatus: null,
+      source: "TIMEWARP",
+    };
+    service.listEntries.mockResolvedValueOnce([
+      {
+        ...base,
+        id: "v1",
+        type: "VACATION",
+        start: "2026-12-30T07:00:00.000Z",
+        end: "2026-12-30T15:00:00.000Z",
+        minutes: 0,
+        allDay: true,
+        dayShare: 1,
+      },
+      {
+        ...base,
+        id: "w1",
+        type: "WORK",
+        start: "2026-12-30T16:00:00.000Z",
+        end: "2026-12-30T17:00:00.000Z",
+        minutes: 60,
+        allDay: false,
+        dayShare: null,
+      },
+    ] as never);
+    const response = (await call("tools/call", {
+      name: "time_entries_list",
+      arguments: { from: "2026-12-30", to: "2026-12-30" },
+    })) as { result: { content: { text: string }[] } };
+    const listed = JSON.parse(response.result.content[0].text);
+    expect(listed[0]).toMatchObject({
+      type: "VACATION",
+      allDay: true,
+      dayShare: 1,
+      minutes: 0,
+      start: null,
+      end: null,
+    });
+    expect(listed[1]).toMatchObject({
+      allDay: false,
+      minutes: 60,
+      start: "2026-12-30T16:00:00.000Z",
+    });
+  });
+
   it("ruft Werkzeuge mit geprüften Argumenten auf", async () => {
     await call("tools/call", {
       name: "time_entries_list",

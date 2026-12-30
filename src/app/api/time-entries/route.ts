@@ -232,6 +232,7 @@ export async function POST(request: NextRequest) {
       newEntry.startTime,
       newEntry.endTime,
       newEntry.id,
+      newEntry.type,
     );
     return NextResponse.json({ ...newEntry, ...notice }, { status: 201 });
   } catch (error) {

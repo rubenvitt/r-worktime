@@ -13,6 +13,7 @@ import { TargetBar } from "@/components/app/target-bar";
 import { EditEntryDialog } from "@/components/entries/edit-entry-dialog";
 import { QuickEntryModal } from "@/components/problems/quick-entry-modal";
 import { Button } from "@/components/ui/button";
+import { dayShareLabel } from "@/lib/absences/day-property";
 import { formatDateShort, formatTimeRange, hoursToMinutes } from "@/lib/format";
 import type { EntryTypeKey } from "@/lib/labels";
 import { cn } from "@/lib/utils";
@@ -31,8 +32,6 @@ interface DayView {
   day: DayData;
   key: string;
   actual: number;
-  /** Gutschrift für Urlaub/Krank in Minuten */
-  credit: number;
   target: number;
   isToday: boolean;
   isPast: boolean;
@@ -49,11 +48,11 @@ function toView(day: DayData, todayKey: string): DayView {
     day,
     key,
     actual: hoursToMinutes(day.totalHours),
-    credit: hoursToMinutes(day.absenceHours ?? 0),
     target: hoursToMinutes(day.targetHours),
     isToday: key === todayKey,
     isPast: key < todayKey,
-    overlaps: overlappingIds(day.entries),
+    // Abwesenheiten sind Eigenschaft des Tags, kein Zeitblock (RWT-24)
+    overlaps: overlappingIds(day.entries.filter((e) => !e.allDay)),
     absenceTypes: allAbsence ? (types as EntryTypeKey[]) : [],
   };
 }
@@ -68,10 +67,7 @@ function DayDelta({ view }: { view: DayView }) {
   if (view.isToday) return <RunningBadge />;
   if (!view.isPast) return <Delta minutes={null} />;
   return (
-    <Delta
-      minutes={view.actual + view.credit - view.target}
-      noTarget={view.target === 0}
-    />
+    <Delta minutes={view.actual - view.target} noTarget={view.target === 0} />
   );
 }
 
@@ -285,9 +281,14 @@ export function WeekDayList({
                           )}
                         >
                           <span className="num text-muted-foreground">
-                            {entry.type === "OVERTIME"
-                              ? "—"
-                              : formatTimeRange(entry.startTime, entry.endTime)}
+                            {entry.allDay
+                              ? dayShareLabel(entry.dayShare ?? 1)
+                              : entry.type === "OVERTIME"
+                                ? "—"
+                                : formatTimeRange(
+                                    entry.startTime,
+                                    entry.endTime,
+                                  )}
                           </span>
                           <span
                             className={cn(
@@ -305,9 +306,11 @@ export function WeekDayList({
                             ) : null}
                           </span>
                           <span className="col-start-2 row-start-1 text-right sm:col-start-auto sm:row-start-auto">
-                            <Duration
-                              minutes={hoursToMinutes(entry.duration)}
-                            />
+                            {entry.allDay ? null : (
+                              <Duration
+                                minutes={hoursToMinutes(entry.duration)}
+                              />
+                            )}
                           </span>
                         </button>
                       </li>
