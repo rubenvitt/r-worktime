@@ -21,4 +21,12 @@ install -m 644 "$src/r-worktime-agent.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable r-worktime-agent.service
 systemctl --user restart r-worktime-agent.service
+
+# Symbol in der Omarchy-Leiste
+if command -v omarchy >/dev/null; then
+  plugin="$HOME/.config/omarchy/plugins/rubenvitt.worktime"
+  mkdir -p "$plugin"
+  cp -r "$src/plugin/." "$plugin/"
+  omarchy bar put rubenvitt.worktime --section right
+fi
 echo "Installiert: $version"
