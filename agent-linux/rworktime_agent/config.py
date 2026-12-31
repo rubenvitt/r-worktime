@@ -18,6 +18,7 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class Paths:
     config: Path
+    certificate: Path
     queue: Path
     status: Path
     paused: Path
@@ -32,7 +33,7 @@ class Paths:
         state = Path(env.get("XDG_STATE_HOME") or home / ".local/state") / APP
         data = home / ".local/share" / APP  # fest, die systemd-Unit verweist darauf
         runtime = Path(env["XDG_RUNTIME_DIR"]) / APP
-        return cls(config / APP / "config.json", state / "queue.json", runtime / "status.json", runtime / "paused",
+        return cls(config / APP / "config.json", config / APP / "server.pem", state / "queue.json", runtime / "status.json", runtime / "paused",
                    data / "versions", data / "current", config / "omarchy/plugins/rubenvitt.worktime")
 
 

@@ -199,7 +199,7 @@ def _agent(paths: Paths) -> Agent:
     except ConfigError as error:
         log(str(error))
         config = None
-    post = http_post(config.server, token_store.load) if config else (lambda batch: 0)
+    post = http_post(config.server, token_store.load, paths.certificate) if config else (lambda batch: 0)
     return Agent(config, paths, device_name(), post, hyprland.active_window, hyprland.is_locked, a11y.windows)
 
 

@@ -17,7 +17,7 @@ class ConfigureTest(unittest.TestCase):
             def configure(*optionen):
                 argv = ["r-worktime-agent", "configure", "--server", "https://a.example", *optionen]
                 with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch("sys.argv", argv), \
-                        unittest.mock.patch("subprocess.run"), contextlib.redirect_stdout(io.StringIO()):
+                        unittest.mock.patch("rworktime_agent.__main__.restart_service"), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(main(), 0)
                 return Config.load(Paths.from_env(env).config).send_titles
             self.assertTrue(configure())

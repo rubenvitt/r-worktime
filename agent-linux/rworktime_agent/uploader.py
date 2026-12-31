@@ -93,8 +93,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def http_post(server: str, load_token: Callable[[], str | None]) -> Callable[[list[dict]], int]:
-    opener = urllib.request.build_opener(_NoRedirect)
+def http_post(server: str, load_token: Callable[[], str | None],
+              certificate: Path | None = None) -> Callable[[list[dict]], int]:
+    """`certificate` gilt zusätzlich zu den Zertifikaten des Systems, siehe trust.py."""
+    context = ssl.create_default_context()
+    # Ohne dies (Standard erst ab Python 3.13) zählt nur ein Stammzertifikat als Vertrauensanker
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    if certificate and certificate.exists():
+        context.load_verify_locations(cafile=certificate)
+    opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=context))
 
     def post(batch: list[dict]) -> int:
         token = load_token()
