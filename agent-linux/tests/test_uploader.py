@@ -1,4 +1,5 @@
 import json
+import ssl
 import tempfile
 import threading
 import unittest
@@ -6,6 +7,7 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.error import URLError
 
 from rworktime_agent.recorder import Activity
 from rworktime_agent.uploader import NoToken, Uploader, http_post
@@ -41,7 +43,9 @@ class UploaderTest(unittest.TestCase):
 
     def test_fehler_behalten_die_warteschlange(self):
         for antwort, text in ((500, "Server antwortet mit 500"), (OSError("x"), "Server nicht erreichbar"),
-                              (401, "Token ungültig"), (NoToken(), "Token fehlt")):
+                              (401, "Token ungültig"),
+                              (URLError(ssl.SSLCertVerificationError("x")), "Zertifikat des Servers nicht vertrauenswürdig"),
+                              (NoToken(), "Token fehlt")):
             with self.subTest(antwort):
                 self.datei.unlink(missing_ok=True)
                 u = self.uploader(antwort)

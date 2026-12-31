@@ -2,6 +2,7 @@
 
 import json
 import os
+import ssl
 import threading
 import urllib.error
 import urllib.request
@@ -13,6 +14,7 @@ from .config import write_private
 from .recorder import Activity
 
 BATCH_SIZE = 1000
+UNTRUSTED = "Zertifikat des Servers nicht vertrauenswürdig"
 
 
 class NoToken(Exception):
@@ -51,7 +53,9 @@ class Uploader:
                 status = self._post(batch)
             except NoToken:
                 return "Token fehlt"
-            except (OSError, HTTPException):
+            except (OSError, HTTPException) as error:
+                if isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError):
+                    return UNTRUSTED
                 return "Server nicht erreichbar"
             if status in (401, 403):
                 return "Token ungültig"

@@ -21,14 +21,14 @@ from .hyprland import Window
 from .recorder import Recorder, Sample
 from .titles import clean_title
 from .updater import Updater
-from .uploader import Uploader, http_post
+from .uploader import UNTRUSTED, Uploader, http_post
 from .wayland_idle import IdleWatcher
 
 A11yReader = Callable[[int, str], list[A11yWindow] | None]
 _NOT_CONFIGURED = "Nicht eingerichtet"
 _UNSAVED = "Warteschlange nicht gespeichert"
 # Hier muss der Nutzer etwas tun; ein fehlendes Netz erledigt sich von selbst
-_NEEDS_ATTENTION = {_NOT_CONFIGURED, "Token fehlt", "Token ungültig", _UNSAVED}
+_NEEDS_ATTENTION = {_NOT_CONFIGURED, "Token fehlt", "Token ungültig", _UNSAVED, UNTRUSTED}
 
 
 def log(message: str) -> None:

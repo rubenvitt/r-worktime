@@ -23,6 +23,9 @@ r-worktime-agent set-token                                # Einstellungen → Er
 Der Agent startet mit jeder Anmeldung. Das Uhr-Symbol in der Leiste zeigt den Zustand, ein Klick
 pausiert bis zum Fortsetzen oder Abmelden. Der Token liegt im Schlüsselbund.
 
+Nutzt der Server ein eigenes Zertifikat (etwa von mkcert), muss dieser Rechner dessen Stammzertifikat
+kennen: `sudo trust anchor rootCA.pem`. Nie `rootCA-key.pem` kopieren.
+
 ## Updates
 
 Beim Start und alle 6 Stunden sucht der Agent nach einem neueren Release `linux-agent-v…` und

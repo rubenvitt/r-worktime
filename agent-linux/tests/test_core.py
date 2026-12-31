@@ -1,9 +1,11 @@
 import json
+import ssl
 import tempfile
 import unittest
 import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import URLError
 
 from rworktime_agent.browser import A11yWindow
 from rworktime_agent.config import Config, Paths
@@ -117,7 +119,9 @@ class AgentTest(unittest.TestCase):
         self.ticks(a, 30)
         a.finish()
         for antwort, state, text in ((OSError(), "recording", "Server nicht erreichbar"),
-                                     (NoToken(), "error", "Token fehlt"), (401, "error", "Token ungültig")):
+                                     (NoToken(), "error", "Token fehlt"), (401, "error", "Token ungültig"),
+                                     (URLError(ssl.SSLCertVerificationError("x")), "error",
+                                      "Zertifikat des Servers nicht vertrauenswürdig")):
             self.antwort = antwort
             a.flush()
             self.ticks(a, 5)
