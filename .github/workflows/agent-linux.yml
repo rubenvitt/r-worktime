@@ -1,0 +1,57 @@
+name: Agent (Linux)
+
+# PR: Tests und Paket. main: zusätzlich Herkunftsnachweis und Release linux-agent-v<Version>.
+# Installierte Agenten holen sich das Release automatisch (agent-linux/rworktime_agent/updater.py)
+# und prüfen den Nachweis; Dateiname und Branch dieses Workflows sind dort festgeschrieben.
+
+on:
+  pull_request:
+    paths: ["agent-linux/**", ".github/workflows/agent-linux.yml"]
+  push:
+    branches: [main]
+    paths: ["agent-linux/**", ".github/workflows/agent-linux.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python3 -m unittest discover -s tests -t .
+      - run: scripts/package.sh "1.0.${{ github.run_number }}"
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        working-directory: agent-linux
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/package.sh "$VERSION"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: agent-linux/dist/r-worktime-agent-linux.tar.gz
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # --latest=false: „Latest“ bleibt beim Mac-Agenten
+        run: |
+          gh release create "linux-agent-v$VERSION" dist/r-worktime-agent-linux.tar.gz \
+            --target "$GITHUB_SHA" --title "R-Worktime Agent für Linux $VERSION" --latest=false \
+            --notes "Agent für Omarchy (Hyprland). Einrichtung: agent-linux/README.md. Installierte Agenten aktualisieren sich selbst."

@@ -3,6 +3,7 @@
 import functools
 import json
 import os
+import shutil
 import socket
 import sys
 import threading
@@ -17,6 +18,7 @@ from .config import Config, ConfigError, Paths, write_private
 from .hyprland import Window
 from .recorder import Recorder, Sample
 from .titles import clean_title
+from .updater import Updater
 from .uploader import Uploader, http_post
 from .wayland_idle import IdleWatcher
 
@@ -61,6 +63,26 @@ def toggle_paused(paths: Paths) -> bool:
         paths.paused.unlink()
         return False
     write_private(paths.paused, "")
+    return True
+
+
+def sync_plugin(source: Path, target: Path) -> bool:
+    """Bringt das Leisten-Widget auf den Stand dieser Version; ein entferntes bleibt entfernt."""
+    if not target.is_dir():
+        return False
+
+    def files(root: Path) -> dict[Path, bytes]:
+        return {file.relative_to(root): file.read_bytes() for file in root.rglob("*") if file.is_file()}
+
+    wanted, present = files(source), files(target)
+    if wanted == present:
+        return False
+    for name in present.keys() - wanted.keys():
+        (target / name).unlink()
+    for name in wanted:
+        if wanted[name] != present.get(name):
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, target / name)
     return True
 
 
@@ -168,6 +190,20 @@ def run(paths: Paths) -> int:
         loop.quit()
         return GLib.SOURCE_REMOVE
 
+    updater = Updater(paths, VERSION)
+
+    def update():
+        agent.update_status = updater.check()
+        log(f"Update: {agent.update_status}")
+        agent.write_status()
+        if updater.restart_needed:
+            # systemd startet danach die neue Version
+            GLib.idle_add(stop)
+
+    def check_for_update():
+        threading.Thread(target=update, daemon=True).start()
+        return GLib.SOURCE_CONTINUE
+
     # Referenzen halten, sonst enden Bus und Dateiüberwachung
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     bus.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
@@ -184,6 +220,14 @@ def run(paths: Paths) -> int:
     log(f"Version {VERSION} läuft für {device_name()}, {agent.pending} Aktivitäten offen")
     tick()
     in_background(agent.flush)
+    # Nur die installierte Version aktualisiert sich, nicht ein Lauf aus dem Repo
+    if Path(__file__).resolve().is_relative_to(paths.versions.resolve()):
+        try:
+            sync_plugin(Path(__file__).resolve().parent.parent / "plugin", paths.plugin)
+        except OSError as error:
+            log(f"Leisten-Widget nicht aktualisiert: {error.strerror}")
+        check_for_update()
+        GLib.timeout_add_seconds(6 * 3600, check_for_update)
     loop.run()
     agent.finish()
     log(f"Beendet, {agent.pending} Aktivitäten offen")

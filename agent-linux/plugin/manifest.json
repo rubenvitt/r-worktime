@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "rubenvitt.worktime",
+  "name": "R-Worktime",
+  "version": "1.0.0",
+  "author": "rubenvitt",
+  "description": "Zeigt, ob der R-Worktime Agent aufzeichnet, und pausiert ihn",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "R-Worktime",
+    "description": "Zeigt, ob der R-Worktime Agent aufzeichnet, und pausiert ihn",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

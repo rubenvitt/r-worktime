@@ -1,0 +1,10 @@
+{
+  "recording": "R-Worktime zeichnet auf. Klick pausiert.",
+  "idle": "R-Worktime wartet: untätig, gesperrt oder privates Fenster",
+  "paused": "R-Worktime pausiert. Klick setzt fort.",
+  "error": "R-Worktime braucht dich",
+  "stopped": "R-Worktime läuft nicht",
+  "pending": { "one": "%1 Aktivität noch nicht gesendet", "other": "%1 Aktivitäten noch nicht gesendet" },
+  "version": "Version %1",
+  "update": "Update: %1"
+}
