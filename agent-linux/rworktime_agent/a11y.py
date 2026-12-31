@@ -2,10 +2,16 @@
 
 Omarchy startet die Browser mit --force-renderer-accessibility, sonst fehlt der Seiteninhalt.
 Den Cache von AT-SPI nicht leeren oder abschalten: danach kommen leere Adressen.
+
+Die Abfrage läuft in einem eigenen Kurzprozess: libatspi bricht den ganzen Prozess ab, wenn der
+Bus fehlt, und ein hängender Browser darf die Aufzeichnung nicht aufhalten.
 """
 
+import json
+import subprocess
 import time
 import warnings
+from pathlib import Path
 
 from .browser import A11yWindow
 
@@ -15,8 +21,20 @@ _MAX_DEPTH = 12
 _MAX_CHILDREN = 80
 
 
-def windows(pid: int, title: str) -> list[A11yWindow] | None:
+def windows(pid: int, title: str, run=subprocess.run) -> list[A11yWindow] | None:
     """Fenster des Prozesses, deren Name mit dem Titel beginnt; None, wenn nichts lesbar ist."""
+    program = Path(__file__).resolve().parent.parent / "r-worktime-agent"
+    try:
+        result = run([program, "a11y-windows", str(pid)], input=title, capture_output=True, text=True, timeout=1)
+        if result.returncode != 0:
+            return None
+        return [A11yWindow(name, url) for name, url in json.loads(result.stdout)]
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def read_windows(pid: int, title: str) -> list[A11yWindow] | None:
+    """Die eigentliche Abfrage, nur im Kurzprozess aufrufen."""
     import gi
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi, GLib

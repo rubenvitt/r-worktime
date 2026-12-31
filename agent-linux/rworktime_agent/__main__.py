@@ -1,16 +1,32 @@
 """Kommandozeile."""
 
 import argparse
+import ctypes
 import getpass
 import json
 import subprocess
 import sys
 
-from . import VERSION, core, token_store
+from . import VERSION, a11y, core, token_store
 from .config import APP, Config, ConfigError, Paths
 
 
+def a11y_windows(pid: int) -> int:
+    """Interner Kurzprozess, siehe a11y.windows."""
+    import resource
+    # libatspi beendet sich ohne Bus per abort; das soll keinen Speicherabzug auslösen
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    ctypes.CDLL(None).prctl(4, 0)  # PR_SET_DUMPABLE: auch systemd-coredump bleibt außen vor
+    found = a11y.read_windows(pid, sys.stdin.read())
+    if found is None:
+        return 1
+    print(json.dumps([[window.name, window.url] for window in found]))
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "a11y-windows":
+        return a11y_windows(int(sys.argv[2]))
     parser = argparse.ArgumentParser(prog=APP, description="Zeichnet die Bildschirm-Aktivität für r-worktime auf.")
     parser.add_argument("--version", action="version", version=VERSION)
     commands = parser.add_subparsers(dest="command", required=True)
