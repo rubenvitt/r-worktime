@@ -280,6 +280,7 @@ fälschen, die Grenze je Adresse bleibt aber.
 
 ### Bildschirm-Aktivität
 
+Für Omarchy (Linux) gibt es einen eigenen Agenten in [`agent-linux/`](agent-linux/README.md).
 Der lokale Agent in [`agent/`](agent/README.md) (Menüleisten-App, DMG unter den Releases
 `agent-v…`, aktualisiert sich selbst) zeichnet App, Fenstertitel und URL am Mac und
 die iPhone-Bildschirmzeit auf und schickt sie per Token an `POST /api/tracking/activities`.
