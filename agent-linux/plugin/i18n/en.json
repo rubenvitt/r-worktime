@@ -4,7 +4,10 @@
   "paused": "R-Worktime is paused. Click to resume.",
   "error": "R-Worktime needs your attention",
   "stopped": "R-Worktime is not running",
-  "pending": { "one": "%1 activity not sent yet", "other": "%1 activities not sent yet" },
+  "pending": {
+    "one": "%1 activity not sent yet",
+    "other": "%1 activities not sent yet"
+  },
   "version": "Version %1",
   "update": "Update: %1"
 }

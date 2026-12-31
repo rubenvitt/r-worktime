@@ -4,7 +4,10 @@
   "paused": "R-Worktime pausiert. Klick setzt fort.",
   "error": "R-Worktime braucht dich",
   "stopped": "R-Worktime läuft nicht",
-  "pending": { "one": "%1 Aktivität noch nicht gesendet", "other": "%1 Aktivitäten noch nicht gesendet" },
+  "pending": {
+    "one": "%1 Aktivität noch nicht gesendet",
+    "other": "%1 Aktivitäten noch nicht gesendet"
+  },
   "version": "Version %1",
   "update": "Update: %1"
 }
