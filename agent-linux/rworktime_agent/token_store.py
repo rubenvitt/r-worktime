@@ -15,10 +15,19 @@ def _secret():
 def save(token: str) -> None:
     if not token.startswith("rwt_"):
         raise ValueError("Token (rwt_…) erwartet")
+    from gi.repository import GLib
     secret, schema = _secret()
-    secret.password_store_sync(schema, _ATTRIBUTES, secret.COLLECTION_DEFAULT, "R-Worktime Agent", token, None)
+    try:
+        secret.password_store_sync(schema, _ATTRIBUTES, secret.COLLECTION_DEFAULT, "R-Worktime Agent", token, None)
+    except GLib.Error as error:
+        raise OSError(f"Schlüsselbund: {error.message}") from None
 
 
 def load() -> str | None:
+    """None, wenn keiner gespeichert oder der Schlüsselbund nicht erreichbar ist."""
+    from gi.repository import GLib
     secret, schema = _secret()
-    return secret.password_lookup_sync(schema, _ATTRIBUTES, None)
+    try:
+        return secret.password_lookup_sync(schema, _ATTRIBUTES, None)
+    except GLib.Error:
+        return None

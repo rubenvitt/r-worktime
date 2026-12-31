@@ -1,0 +1,230 @@
+"""Aufzeichnen und senden. `Agent` ist die Logik, `run` hängt sie an GLib und systemd."""
+
+import functools
+import json
+import os
+import socket
+import sys
+import threading
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import VERSION, a11y, hyprland, token_store
+from .apps import app_name
+from .browser import A11yWindow, browser_sample, is_browser
+from .config import Config, ConfigError, Paths, write_private
+from .hyprland import Window
+from .recorder import Recorder, Sample
+from .titles import clean_title
+from .uploader import Uploader, http_post
+from .wayland_idle import IdleWatcher
+
+A11yReader = Callable[[int, str], list[A11yWindow] | None]
+_NOT_CONFIGURED = "Nicht eingerichtet"
+# Hier muss der Nutzer etwas tun; ein fehlendes Netz erledigt sich von selbst
+_NEEDS_ATTENTION = {_NOT_CONFIGURED, "Token fehlt", "Token ungültig"}
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def device_name() -> str:
+    return f"linux:{socket.gethostname()}"
+
+
+@functools.lru_cache(maxsize=256)
+def _name(cls: str) -> str:
+    dirs = [Path.home() / ".local/share", *map(Path, (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"))]
+    return app_name(cls, [directory / "applications" for directory in dirs])
+
+
+def next_sample(window: Window | None, locked: bool, idle_since: datetime | None, paused: bool,
+                read_a11y: A11yReader, send_titles: bool) -> Sample | None:
+    if window is None or locked or idle_since or paused:
+        return None
+    name = _name(window.cls)
+    if is_browser(window.cls):
+        # Auch ohne Titel nachsehen: private Fenster zählen nie
+        sample = browser_sample(window.cls, name, window.title, read_a11y(window.pid, window.title))
+    else:
+        sample = Sample(window.cls or None, name, clean_title(window.title), None)
+    if sample and not send_titles:
+        return Sample(sample.bundle_id, sample.app_name, None, None)
+    return sample
+
+
+def toggle_paused(paths: Paths) -> bool:
+    """Schaltet um; True heißt jetzt pausiert."""
+    if paths.paused.exists():
+        paths.paused.unlink()
+        return False
+    write_private(paths.paused, "")
+    return True
+
+
+class Agent:
+    def __init__(self, config: Config | None, paths: Paths, device: str, post: Callable[[list[dict]], int],
+                 window: Callable[[], Window | None], locked: Callable[[], bool], read_a11y: A11yReader,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.config = config
+        self.update_status = ""
+        self._paths = paths
+        self._recorder = Recorder(device)
+        self._uploader = Uploader(paths.queue, post)
+        self._window, self._locked, self._read_a11y, self._now = window, locked, read_a11y, now
+        self._error = None if config else _NOT_CONFIGURED
+        self._state = "idle"
+        self._written = None
+
+    @property
+    def pending(self) -> int:
+        return self._uploader.count
+
+    def tick(self, idle_since: datetime | None) -> None:
+        if self.config:
+            paused = self._paths.paused.exists()
+            sample = None
+            if not paused and not idle_since:
+                sample = next_sample(self._window(), self._locked(), None, False, self._read_a11y,
+                                     self.config.send_titles)
+            self._uploader.enqueue(self._recorder.observe(sample, idle_since or self._now()))
+            self._state = "paused" if paused else "recording" if sample else "idle"
+        self.write_status()
+
+    def finish(self) -> None:
+        """Laufende Aktivität sichern, z. B. vor Beenden, Update oder Ruhezustand."""
+        self._uploader.enqueue(self._recorder.finish(self._now()))
+
+    def flush(self) -> None:
+        if not self.config:
+            return
+        error = self._uploader.flush()
+        if error and error != self._error:
+            log(f"Versand: {error}, {self.pending} offen")
+        self._error = error
+        self.write_status()
+
+    def write_status(self) -> None:
+        status = {
+            "state": "error" if self._error in _NEEDS_ATTENTION else self._state,
+            "pending": self.pending,
+            "error": self._error,
+            "version": VERSION,
+            "update": self.update_status,
+        }
+        if status != self._written:
+            write_private(self._paths.status, json.dumps(status, ensure_ascii=False))
+            self._written = status
+
+
+def run(paths: Paths) -> int:
+    import gi
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import Gio, GLib, GLibUnix
+
+    try:
+        config = Config.load(paths.config)
+    except ConfigError as error:
+        log(str(error))
+        config = None
+    post = http_post(config.server, token_store.load) if config else (lambda batch: 0)
+    agent = Agent(config, paths, device_name(), post, hyprland.active_window, hyprland.is_locked, a11y.windows)
+    idle = IdleWatcher()
+    loop = GLib.MainLoop()
+    exit_code = 0
+    background = threading.Lock()
+
+    def tick():
+        agent.tick(idle.idle_since)
+        return GLib.SOURCE_CONTINUE
+
+    def on_idle_event(*_):
+        nonlocal exit_code
+        try:
+            idle.dispatch()
+        except (OSError, ConnectionError) as error:
+            log(f"Untätigkeit: {error}")
+            exit_code = 1
+            loop.quit()
+            return GLib.SOURCE_REMOVE
+        return tick()
+
+    def in_background(work):
+        def guarded():
+            with background:
+                work()
+        # Läuft noch ein Versand, reicht der nächste Takt
+        if not background.locked():
+            threading.Thread(target=guarded, daemon=True).start()
+        return GLib.SOURCE_CONTINUE
+
+    def on_sleep(_bus, _sender, _path, _interface, _signal, parameters):
+        if parameters.unpack()[0]:
+            agent.finish()
+
+    def stop():
+        loop.quit()
+        return GLib.SOURCE_REMOVE
+
+    # Referenzen halten, sonst enden Bus und Dateiüberwachung
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    bus.signal_subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+                         "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, on_sleep)
+    paths.paused.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    monitor = Gio.File.new_for_path(str(paths.paused)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+    monitor.connect("changed", lambda *_: tick())
+
+    GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, idle.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, on_idle_event)
+    for signo in (2, 15):
+        GLibUnix.signal_add(GLib.PRIORITY_HIGH, signo, stop)
+    GLib.timeout_add_seconds(5, tick)
+    GLib.timeout_add_seconds(60, in_background, agent.flush)
+    log(f"Version {VERSION} läuft für {device_name()}, {agent.pending} Aktivitäten offen")
+    tick()
+    in_background(agent.flush)
+    loop.run()
+    agent.finish()
+    log(f"Beendet, {agent.pending} Aktivitäten offen")
+    return exit_code
+
+
+def selftest() -> None:
+    """Prüft vor einem Update, ob diese Version hier überhaupt laufen kann."""
+    import gi
+    for module, version in (("Atspi", "2.0"), ("Secret", "1"), ("GLibUnix", "2.0")):
+        gi.require_version(module, version)
+    from gi.repository import Atspi, Gio, GLibUnix, Secret  # noqa: F401
+    recorder = Recorder("linux:selftest")
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    recorder.observe(Sample("a", "A", None, None), start)
+    if len(recorder.observe(None, start.replace(second=10))) != 1:
+        sys.exit("selftest: Aufzeichnung fehlerhaft")
+
+
+def doctor(paths: Paths) -> dict:
+    """Zustand ohne Inhalte: keine Titel, keine Adressen, kein Token."""
+    try:
+        server = Config.load(paths.config).server
+    except ConfigError as error:
+        server = str(error)
+    window = hyprland.active_window()
+    report = {
+        "version": VERSION,
+        "device": device_name(),
+        "server": server,
+        "token": bool(token_store.load()),
+        "fenster": bool(window),
+        "titel": bool(window and window.title),
+        "gesperrt": hyprland.is_locked(),
+    }
+    if window and is_browser(window.cls):
+        found = a11y.windows(window.pid, window.title)
+        report["webadresse"] = bool(found and any(item.url for item in found))
+    try:
+        IdleWatcher()
+        report["untaetigkeit"] = True
+    except (OSError, ConnectionError) as error:
+        report["untaetigkeit"] = str(error)
+    return report

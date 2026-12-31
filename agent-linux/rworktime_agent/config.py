@@ -30,7 +30,7 @@ class Paths:
         home = Path(env["HOME"])
         config = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
         state = Path(env.get("XDG_STATE_HOME") or home / ".local/state") / APP
-        data = Path(env.get("XDG_DATA_HOME") or home / ".local/share") / APP
+        data = home / ".local/share" / APP  # fest, die systemd-Unit verweist darauf
         runtime = Path(env["XDG_RUNTIME_DIR"]) / APP
         return cls(config / APP / "config.json", state / "queue.json", runtime / "status.json", runtime / "paused",
                    data / "versions", data / "current", config / "omarchy/plugins/rubenvitt.worktime")
