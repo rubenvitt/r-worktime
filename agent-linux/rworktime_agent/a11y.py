@@ -23,6 +23,8 @@ _MAX_CHILDREN = 80
 
 def windows(pid: int, title: str, run=subprocess.run) -> list[A11yWindow] | None:
     """Fenster des Prozesses, deren Name mit dem Titel beginnt; None, wenn nichts lesbar ist."""
+    if not title.strip():
+        return None
     program = Path(__file__).resolve().parent.parent / "r-worktime-agent"
     try:
         result = run([program, "a11y-windows", str(pid)], input=title, capture_output=True, text=True, timeout=1)

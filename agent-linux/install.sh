@@ -27,6 +27,11 @@ if command -v omarchy >/dev/null; then
   plugin="$HOME/.config/omarchy/plugins/rubenvitt.worktime"
   mkdir -p "$plugin"
   cp -r "$src/plugin/." "$plugin/"
-  omarchy bar put rubenvitt.worktime --section right
+  # Omarchy braucht einen Moment, bis es ein neues Plugin kennt
+  omarchy-shell shell reloadPlugins >/dev/null || true
+  for _ in 1 2 3 4 5; do
+    omarchy bar put rubenvitt.worktime --section right && break
+    sleep 1
+  done || true
 fi
 echo "Installiert: $version"

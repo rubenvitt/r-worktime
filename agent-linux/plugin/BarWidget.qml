@@ -44,6 +44,14 @@ BarWidget {
     onLoadFailed: root.agentState = "stopped"
   }
 
+  // Beim Anmelden gibt es den Ordner des Agenten oft noch nicht, dann greift die Überwachung nicht
+  Timer {
+    interval: 5000
+    repeat: true
+    running: root.agentState === "stopped"
+    onTriggered: statusFile.reload()
+  }
+
   BarIconButton {
     id: button
     anchors.fill: parent

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from rworktime_agent.apps import app_name
+from rworktime_agent.apps import app_name, declares_browser
 
 
 class AppNameTest(unittest.TestCase):
@@ -31,6 +31,13 @@ class AppNameTest(unittest.TestCase):
 
     def test_klasse_mit_pfad_liest_nichts_fremdes(self):
         self.assertEqual(app_name("../geheim", [self.dir]), "../geheim")
+
+    def test_unbekannter_browser_laut_desktop_datei(self):
+        self.desktop("neu.desktop", "Name=Neu\nCategories=Network;WebBrowser;\n")
+        self.desktop("mail.desktop", "Name=Mail\nCategories=Network;Email;\n")
+        self.assertTrue(declares_browser("neu", [self.dir]))
+        self.assertFalse(declares_browser("mail", [self.dir]))
+        self.assertFalse(declares_browser("fehlt", [self.dir]))
 
     def test_leere_klasse(self):
         self.assertEqual(app_name("", [self.dir]), "Unbekannt")

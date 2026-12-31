@@ -10,11 +10,15 @@ from dataclasses import dataclass
 
 from .recorder import Sample
 
-_CHROMIUM = {"google-chrome", "google-chrome-beta", "google-chrome-unstable", "chromium", "brave-browser",
-             "microsoft-edge", "vivaldi-stable"}
-_OTHER = {"firefox", "firefox-developer-edition", "org.mozilla.firefox", "zen", "zen-browser", "librewolf", "opera"}
-# Nur hier heißt ein Zusatz mit Bindestrich sicher Profilname
-_PROFILE_SUFFIX = {"google-chrome", "google-chrome-beta", "google-chrome-unstable", "chromium"}
+# Adresse und private Fenster sind nur hier zuverlässig lesbar
+_CHROMIUM = re.compile(r"google-chrome.*|chromium.*|brave-browser.*|microsoft-edge.*|(chrome|brave|msedge)-.+")
+# Alle anderen Browser liefern nur den App-Namen
+_OTHER = re.compile(r".*(browser|firefox|mozilla|librewolf|waterfox|floorp|vivaldi|opera|helium|ladybird|epiphany"
+                    r"|falkon|qutebrowser|thorium|ungoogled).*|zen(-.*)?|io\.github\.zen.*|app\.zen.*")
+_BRAND = re.compile(r" - (Google Chrome|Chromium|Brave|Microsoft\u200b? Edge)(?: (?:Beta|Dev|Canary|Unstable|Nightly))?")
+_PRIVATE = re.compile(r"\s*\(.+\)\s*")
+# Tab-Zustand vor dem Browsernamen, etwa „ – Mikrofon zeichnet auf“ oder „ – Teil der Gruppe X“
+_TAB_STATE = re.compile(r"\s+[–-]\s.+")
 
 
 @dataclass(frozen=True)
@@ -24,30 +28,49 @@ class A11yWindow:
 
 
 def is_chromium(cls: str) -> bool:
-    cls = cls.lower()
-    # Web-Apps heißen chrome-<Adresse>-<Profil>, bei Brave und Edge entsprechend
-    return cls in _CHROMIUM or cls.startswith(("chrome-", "brave-", "msedge-"))
+    return bool(_CHROMIUM.fullmatch(cls.lower()))
 
 
 def is_browser(cls: str) -> bool:
-    return is_chromium(cls) or cls.lower() in _OTHER
+    return is_chromium(cls) or bool(_OTHER.fullmatch(cls.lower()))
+
+
+def _split(name: str) -> tuple[str, str | None]:
+    """Teilt in Seitentitel und alles nach dem Browsernamen; None, wenn keiner vorkommt (Web-App)."""
+    found = list(_BRAND.finditer(name))
+    return (name[:found[-1].start()], name[found[-1].end():]) if found else (name, None)
+
+
+def page_title(title: str) -> str:
+    return _split(title)[0]
 
 
 def browser_sample(cls: str, app_name: str, title: str, windows: list[A11yWindow] | None) -> Sample | None:
     """Probe für ein Browserfenster; None heißt privat, also nicht aufzeichnen."""
     only_app = Sample(cls, app_name, None, None)
-    if not is_chromium(cls) or not windows or not title:
+    page = page_title(title)
+    if not is_chromium(cls) or not page.strip():
         return only_app
-    matches = []
-    for window in windows:
-        if not window.name.startswith(title):
+    # Edge nennt private Fenster schon im Titel
+    if "inprivate" in title.lower():
+        return None
+    matches, unclear = [], False
+    for window in windows or []:
+        if not window.name.startswith(page):
             continue
-        suffix = window.name[len(title):]
-        if re.search(r"\(.+\)\s*$", suffix):
+        name, tail = _split(window.name)
+        if tail is None:
+            # Web-App ohne Browsernamen: ein Zusatz hängt direkt am Titel
+            name, tail = page, window.name[len(page):]
+        if _PRIVATE.fullmatch(tail) or "inprivate" in window.name.lower():
             return None
-        if not suffix or (cls.lower() in _PROFILE_SUFFIX and suffix.startswith(" - ")):
+        if name != page and not _TAB_STATE.fullmatch(name[len(page):]):
+            continue
+        if not tail or (tail.startswith(" - ") and not tail.rstrip().endswith(")")):
             matches.append(window)
-    if not matches:
+        else:
+            unclear = True
+    if unclear or not matches:
         return only_app
     urls = {window.url for window in matches}
     # Mehrere Fenster mit gleichem Titel: welche Adresse vorn ist, bleibt offen

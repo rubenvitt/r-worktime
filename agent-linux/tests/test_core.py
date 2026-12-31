@@ -21,7 +21,7 @@ def keine(pid, title):
 
 
 def privat(pid, title):
-    return [A11yWindow(f"{title} (anonym)", "https://geheim")]
+    return [A11yWindow(f"{title} - Google Chrome (anonym)", "https://geheim")]
 
 
 class NextSampleTest(unittest.TestCase):
@@ -38,15 +38,20 @@ class NextSampleTest(unittest.TestCase):
                 self.assertIsNone(self.probe(**lage))
 
     def test_browser_mit_adresse(self):
-        s = self.probe(CHROME, a11y=lambda pid, title: [A11yWindow(title, f"https://x/{pid}")])
+        s = self.probe(CHROME, a11y=lambda pid, title: [A11yWindow(CHROME.title, f"https://x/{pid}")])
         self.assertEqual((s.app_name, s.title, s.path), ("Google Chrome", CHROME.title, "https://x/2"))
 
     def test_privat_auch_ohne_titel(self):
         self.assertIsNone(self.probe(CHROME, a11y=privat))
         self.assertIsNone(self.probe(CHROME, a11y=privat, send_titles=False))
 
+    def test_browser_bekommt_nur_den_seitentitel_als_suche(self):
+        gesucht = []
+        self.probe(CHROME, a11y=lambda pid, title: gesucht.append(title))
+        self.assertEqual(gesucht, ["Seite"])
+
     def test_ohne_titel(self):
-        s = self.probe(CHROME, a11y=lambda pid, title: [A11yWindow(title, "https://x")], send_titles=False)
+        s = self.probe(CHROME, a11y=lambda pid, title: [A11yWindow(CHROME.title, "https://x")], send_titles=False)
         self.assertEqual((s.app_name, s.title, s.path), ("Google Chrome", None, None))
 
 
@@ -117,6 +122,26 @@ class AgentTest(unittest.TestCase):
             a.flush()
             self.ticks(a, 5)
             self.assertEqual((self.status()["state"], self.status()["error"]), (state, text))
+
+    def test_voller_datentraeger_haelt_nicht_an(self):
+        a = self.agent()
+        with unittest.mock.patch("rworktime_agent.uploader.write_private", side_effect=OSError(28, "voll")):
+            self.ticks(a, 30)
+            self.fenster = Window("andere", "x", 3)
+            self.ticks(a, 5)
+        self.assertEqual((self.status()["state"], self.status()["error"]), ("error", "Warteschlange nicht gespeichert"))
+        with unittest.mock.patch("rworktime_agent.core.write_private", side_effect=OSError(28, "voll")):
+            self.ticks(a, 5)
+
+    def test_pause_bleibt_bei_fehler_sichtbar(self):
+        a = self.agent()
+        self.ticks(a, 30)
+        a.finish()
+        self.antwort = 401
+        a.flush()
+        toggle_paused(self.paths)
+        self.ticks(a, 5)
+        self.assertEqual((self.status()["state"], self.status()["error"]), ("paused", "Token ungültig"))
 
     def test_ohne_einrichtung(self):
         a = self.agent(config=None)

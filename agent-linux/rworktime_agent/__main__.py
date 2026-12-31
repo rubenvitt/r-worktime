@@ -32,7 +32,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     configure = commands.add_parser("configure", help="Server-Adresse speichern")
     configure.add_argument("--server", required=True)
-    configure.add_argument("--no-titles", action="store_true", help="nur App-Namen senden")
+    configure.add_argument("--titles", action=argparse.BooleanOptionalAction, default=None,
+                           help="Fenstertitel und Webadressen senden (Standard: wie bisher, anfangs an)")
     commands.add_parser("set-token", help="API-Token von der Standardeingabe in den Schlüsselbund legen")
     commands.add_parser("run", help="aufzeichnen und senden")
     commands.add_parser("toggle", help="pausieren oder fortsetzen")
@@ -43,7 +44,13 @@ def main() -> int:
     try:
         match args.command:
             case "configure":
-                Config(args.server, not args.no_titles).save(paths.config)
+                titles = args.titles
+                if titles is None:
+                    try:
+                        titles = Config.load(paths.config).send_titles
+                    except ConfigError:
+                        titles = True
+                Config(args.server, titles).save(paths.config)
                 subprocess.run(["systemctl", "--user", "try-restart", f"{APP}.service"], check=False)
                 print(f"Gespeichert: {paths.config}")
             case "set-token":

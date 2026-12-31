@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -69,6 +70,16 @@ class UploaderTest(unittest.TestCase):
     def test_nur_fuer_den_nutzer_lesbar(self):
         self.uploader().enqueue(aktivitaeten(1))
         self.assertEqual(self.datei.stat().st_mode & 0o777, 0o600)
+
+    def test_voller_datentraeger_verliert_nichts(self):
+        u = self.uploader(500)
+        with unittest.mock.patch("rworktime_agent.uploader.write_private", side_effect=OSError(28, "voll")):
+            u.enqueue(aktivitaeten(2))
+            self.assertTrue(u.unsaved)
+            self.assertEqual(u.count, 2)
+        u.flush()
+        self.assertFalse(u.unsaved)
+        self.assertEqual(self.uploader().count, 2)
 
     def test_beschaedigte_datei_wird_beiseitegelegt(self):
         self.datei.parent.mkdir()

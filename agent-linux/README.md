@@ -9,14 +9,14 @@ iPhone-Bildschirmzeit. Aktivität ist ein Rohsignal: Sie zählt nirgends als Arb
 - **Webadressen** kommen aus Chrome und verwandten Browsern über die Bedienungshilfen. Omarchy
   startet sie passend (`--force-renderer-accessibility`).
 - **Private Fenster** werden nicht aufgezeichnet. Lässt sich ein Browserfenster nicht sicher
-  zuordnen, bleibt nur der App-Name. Firefox und Verwandte liefern immer nur den App-Namen.
+  zuordnen, bleibt nur der App-Name. Andere Browser wie Firefox liefern immer nur den App-Namen.
 - Ohne Netz warten die Aktivitäten in `~/.local/state/r-worktime-agent/queue.json`.
 
 ## Installieren
 
 ```bash
 agent-linux/install.sh
-r-worktime-agent configure --server https://<dein-host>   # --no-titles: nur App-Namen
+r-worktime-agent configure --server https://<dein-host>   # --no-titles: nur App-Namen, --titles: wieder alles
 r-worktime-agent set-token                                # Einstellungen → Erfassung & API
 ```
 

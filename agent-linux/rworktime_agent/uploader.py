@@ -27,6 +27,8 @@ class Uploader:
         self._post = post
         self._lock = threading.Lock()
         self._pending = self._load()
+        # Letztes Speichern gescheitert, etwa bei vollem Datenträger; flush versucht es erneut
+        self.unsaved = False
 
     @property
     def count(self) -> int:
@@ -41,6 +43,9 @@ class Uploader:
     def flush(self) -> str | None:
         """Schickt alles Offene; liefert einen Fehlertext oder None."""
         rejected = 0
+        if self.unsaved:
+            with self._lock:
+                self._persist()
         while batch := self._pending[:BATCH_SIZE]:
             try:
                 status = self._post(batch)
@@ -71,7 +76,11 @@ class Uploader:
             return []
 
     def _persist(self) -> None:
-        write_private(self._path, json.dumps(self._pending, ensure_ascii=False))
+        try:
+            write_private(self._path, json.dumps(self._pending, ensure_ascii=False))
+            self.unsaved = False
+        except OSError:
+            self.unsaved = True
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
